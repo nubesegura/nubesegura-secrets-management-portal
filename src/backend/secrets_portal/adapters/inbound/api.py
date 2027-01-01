@@ -11,10 +11,13 @@ from secrets_portal.application.use_cases.authorize import Authorizer, Decision
 from secrets_portal.domain.access import Access
 from secrets_portal.domain.causes import Cause
 from secrets_portal.domain.errors import IdentityUnavailableError
+from secrets_portal.domain.notice import printable
 
 PROVIDER_PREFIX = "IdentityCenter_"
 # The only kind of JWT that carries the user name.
 REQUIRED_USE = "id"
+# Why the access line of a 401 names a subject.
+WRONG_KIND = "not_id_token"
 
 Response = dict[str, Any]
 # Seconds left of the invocation.
@@ -89,10 +92,21 @@ def _caller(event: Mapping[str, Any]) -> Caller | None:
     return Caller(sub, name.removeprefix(PROVIDER_PREFIX) or None)
 
 
+def _refused_subject(event: Mapping[str, Any]) -> str | None:
+    """The subject in the verified claims of a request that got no caller, safe to log."""
+    try:
+        sub = event["requestContext"]["authorizer"]["jwt"]["claims"]["sub"]
+    except KeyError, TypeError:
+        return None
+    return printable(sub) if isinstance(sub, str) and sub else None
+
+
 def _record(route: object, response: Response, event: Mapping[str, Any], caller: Caller | None) -> Response:
     status = response["statusCode"]
     result = "ok" if status == 200 else str(status)
-    extra = {"route": route, "result": result, "reference": reference_of(event), "sub": caller and caller.sub}
+    sub = caller.sub if caller else _refused_subject(event)
+    reason = WRONG_KIND if caller is None and sub else None
+    extra = {"route": route, "result": result, "reference": reference_of(event), "sub": sub, "reason": reason}
     _access_log.info("access", extra=extra)
     return response
 

@@ -17,11 +17,14 @@ class Notice:
     body: str
 
 
+def printable(value: str) -> str:
+    """One line of bounded length, safe to repeat in an email or a log."""
+    return "".join(character if character.isprintable() else " " for character in value[:MAX_FIELD])
+
+
 def _line(value: str | None) -> str:
     """A field of the request cannot add lines to the email, nor make it long."""
-    if value is None:
-        return "not read"
-    return "".join(character if character.isprintable() else " " for character in value[:MAX_FIELD])
+    return "not read" if value is None else printable(value)
 
 
 def _account_name(attempt: Attempt) -> str:

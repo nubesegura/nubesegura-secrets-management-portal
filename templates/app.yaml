@@ -608,7 +608,8 @@ Resources:
       Target: !Sub integrations/${ChangeIntegration}
 
   # The whole policy of the function: its routes invoke it and every other invocation is denied, also with a
-  # qualifier. No AWS::Lambda::Permission for it: both types write the same policy.
+  # qualifier. No AWS::Lambda::Permission for it: both types write the same policy. The deny of lambda:InvokeFunction
+  # also covers the deprecated InvokeAsync operation, which that action authorizes.
   ChangeResourcePolicy:
     Type: AWS::Lambda::ResourcePolicy
     Properties:
@@ -675,7 +676,8 @@ Resources:
       Target: !Sub integrations/${HistoryIntegration}
 
   # The whole policy of the function: its routes invoke it and every other invocation is denied, also with a
-  # qualifier. No AWS::Lambda::Permission for it: both types write the same policy.
+  # qualifier. No AWS::Lambda::Permission for it: both types write the same policy. The deny of lambda:InvokeFunction
+  # also covers the deprecated InvokeAsync operation, which that action authorizes.
   HistoryResourcePolicy:
     Type: AWS::Lambda::ResourcePolicy
     Properties:
@@ -1146,6 +1148,25 @@ Resources:
               Resource:
                 - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org
                 - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org/index/*
+            # CloudFormation acts as the deploy role: stack updates keep working.
+            - Sid: DenyTableAdministration
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:PutResourcePolicy
+                - dynamodb:DeleteResourcePolicy
+                - dynamodb:UpdateTable
+                - dynamodb:UpdateContinuousBackups
+                - dynamodb:UpdateTimeToLive
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org/index/*
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn:
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-githubdeploy-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-breakglass-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
       Tags:
         - {Key: team-owner, Value: nube-segura}
         - {Key: project-name, Value: nubesegura-secrets-management-portal}
@@ -1349,6 +1370,32 @@ Resources:
             Condition:
               Bool:
                 aws:SecureTransport: "false"
+          # Only the change function sends the notices. Confirming the subscription is not restricted.
+          - Sid: DenyPublishByOthers
+            Effect: Deny
+            Principal: "*"
+            Action: sns:Publish
+            Resource: !Ref AttemptsTopic
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-change-org
+          - Sid: DenyTopicManagementByOthers
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - sns:Subscribe
+              - sns:SetTopicAttributes
+              - sns:AddPermission
+              - sns:RemovePermission
+              - sns:DeleteTopic
+              - sns:PutDataProtectionPolicy
+            Resource: !Ref AttemptsTopic
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-githubdeploy-org
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-breakglass-org
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
 
   # The mailbox has to confirm it once.
   AttemptsSubscription:

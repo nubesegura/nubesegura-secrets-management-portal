@@ -241,6 +241,7 @@ def test_the_records_are_protected_expire_and_can_be_recovered() -> None:
     # Design 8.3: every statement denies all but the named roles, on the table and its index.
     change, history = (f"role/iamr-useast2-secretsportal-{name}-org" for name in ("change", "history"))
     admins = ["role/iamr-useast2-baseline-breakglass-org", "root"]
+    managers = ["role/iamr-useast2-baseline-githubdeploy-org", *admins]
     on = ["tb-useast2-secretsportal-records-org", "tb-useast2-secretsportal-records-org/index/*"]
 
     def deny(names: str, *allowed: str) -> tuple[Any, ...]:
@@ -257,6 +258,30 @@ def test_the_records_are_protected_expire_and_can_be_recovered() -> None:
             "CreateBackup ExportTableToPointInTime RestoreTableToPointInTime EnableKinesisStreamingDestination"
             " DeleteTable"
         ),
+        "DenyTableAdministration": deny(
+            "PutResourcePolicy DeleteResourcePolicy UpdateTable UpdateContinuousBackups UpdateTimeToLive", *managers
+        ),
+    }
+
+
+def test_the_topic_of_attempts_takes_only_the_notices_of_the_change_role() -> None:
+    policy = load()["Resources"]["AttemptsTopicPolicy"]["Properties"]["PolicyDocument"]["Statement"]
+    found = {}
+    for statement in policy:
+        allowed = statement["Condition"].get("ArnNotEquals", {}).get("aws:PrincipalArn")
+        if allowed:
+            assert (statement["Effect"], statement["Principal"]) == ("Deny", "*")
+            assert statement["Resource"] == {"Ref": "AttemptsTopic"}
+            names = allowed if isinstance(allowed, list) else [allowed]
+            found[" ".join(actions(statement))] = [v["Fn::Sub"].split("::${AWS::AccountId}:")[1] for v in names]
+
+    assert found == {
+        "sns:Publish": ["role/iamr-useast2-secretsportal-change-org"],
+        "sns:Subscribe sns:SetTopicAttributes sns:AddPermission sns:RemovePermission sns:DeleteTopic"
+        " sns:PutDataProtectionPolicy": [
+            f"role/iamr-useast2-baseline-{name}-org" for name in ("githubdeploy", "breakglass")
+        ]
+        + ["root"],
     }
 
 

@@ -219,22 +219,85 @@ distribution_of_app() {
   jq -er '.[] | select(.OutputKey == "DistributionId") | .OutputValue' "$RUNNER_TEMP/outputs.json"
 }
 
+artifacts_bucket() {
+  aws ssm get-parameter --name /addons/org/sam-artifacts/bucket-name --region "$APP_REGION" \
+    --query Parameter.Value --output text 2>"$RUNNER_TEMP/aws.log" ||
+    die "The artifacts bucket of the accounts baseline cannot be read"
+}
+# The bucket belongs to another repository: the code is read back and its digest is of these bytes.
+download_code() { # download_code <bucket> <key>: to code.zip
+  aws s3 cp "s3://$1/$2" "$RUNNER_TEMP/code.zip" --region "$APP_REGION" --only-show-errors \
+    >"$RUNNER_TEMP/aws.log" 2>&1 || die "The code of the functions cannot be read from the artifacts bucket"
+}
+code_digest() { sha256sum "$RUNNER_TEMP/code.zip" | cut -d' ' -f1; }
+# Exactly the files of the build, each once.
+require_build_code() {
+  python3 - "$RUNNER_TEMP/code.zip" "$ROOT/src/backend" <<'PY' || die "The stored code is not the code of the build"
+import pathlib, sys, zipfile
+
+source = pathlib.Path(sys.argv[2])
+built = {path.relative_to(source).as_posix(): path.read_bytes() for path in source.rglob("*") if path.is_file()}
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    names = [name for name in archive.namelist() if not name.endswith("/")]
+    stored = {name: archive.read(name) for name in names}
+sys.exit(not built or len(names) != len(stored) or stored != built)
+PY
+}
+# CloudFormation read the template from the bucket too: it must be the local one, whose code was checked. Only final
+# line breaks are ignored.
+require_packaged_template() { # require_packaged_template <change set>
+  local read
+  cfn app get-template --change-set-name "$1" --template-stage Original --output json \
+    >"$RUNNER_TEMP/app.template.json" 2>"$RUNNER_TEMP/aws.log" || report app
+  read="$(jq -er '.TemplateBody | strings' "$RUNNER_TEMP/app.template.json")" ||
+    die "The template of the change set cannot be read"
+  [[ $read == "$(<"$RUNNER_TEMP/app.packaged.yaml")" ]] ||
+    die "The template of the change set is not the packaged one: run deploy again and find out who wrote to the bucket"
+}
+# "key<TAB>digest" of each code object that the packaged template names, into a JSON object.
+packaged_code() { # packaged_code <bucket> <prefix>
+  local uris uri key code='{}'
+  uris="$(awk '$1 == "CodeUri:" {print $2}' "$RUNNER_TEMP/app.packaged.yaml" | LC_ALL=C sort -u)"
+  [[ -n $uris ]] || die "The packaged template names no code"
+  while IFS= read -r uri; do
+    [[ $uri == "s3://$1/$2/"* ]] || die "The packaged template names code outside the upload"
+    key="${uri#"s3://$1/"}"
+    download_code "$1" "$key"
+    require_build_code
+    code="$(jq -c --arg key "$key" --arg digest "$(code_digest)" '.[$key] = $digest' <<<"$code")"
+  done <<<"$uris"
+  echo "$code"
+}
+# Before anything is executed: CloudFormation takes the code from the bucket, so it must still be that of the plan.
+require_planned_code() { # require_planned_code <record>
+  local bucket key digest
+  jq -e '.code | type == "object" and length > 0
+    and all(.[]; type == "string" and test("^[0-9a-f]{64}$"))' "$1" >/dev/null ||
+    die "The plan record has no digest of the code: run deploy again"
+  bucket="$(artifacts_bucket)" || exit 1
+  echo "::add-mask::$bucket"
+  while IFS=$'\t' read -r key digest; do
+    download_code "$bucket" "$key"
+    [[ $(code_digest) == "$digest" ]] ||
+      die "The code in the artifacts bucket changed after the plan. Nothing was executed: run deploy again"
+  done < <(jq -r '.code | to_entries[] | [.key, .value] | @tsv' "$1")
+}
+
 plan() {
   local id="plan-${GITHUB_SHA:?}-${GITHUB_RUN_NUMBER:?}-${GITHUB_RUN_ATTEMPT:?}" bucket key app edge=after-app
-  local prefix capabilities type state CHANGES DISTRIBUTION_ID=""
+  local prefix capabilities type state code CHANGES DISTRIBUTION_ID=""
   cd "$ROOT"
   require_plan_id "$id"
   require_switches
   export_site_certificate
-  bucket="$(aws ssm get-parameter --name /addons/org/sam-artifacts/bucket-name --region "$APP_REGION" \
-    --query Parameter.Value --output text 2>"$RUNNER_TEMP/aws.log")" ||
-    die "The artifacts bucket of the accounts baseline cannot be read"
+  bucket="$(artifacts_bucket)" || exit 1
   echo "::add-mask::$bucket"
   prefix="$(config app s3_prefix)"
   capabilities="$(config app capabilities)"
   sam package --template-file templates/app.yaml --s3-bucket "$bucket" --s3-prefix "$prefix" \
-    --region "$APP_REGION" --output-template-file "$RUNNER_TEMP/app.packaged.yaml" --no-progressbar \
+    --region "$APP_REGION" --output-template-file "$RUNNER_TEMP/app.packaged.yaml" --no-progressbar --force-upload \
     >"$RUNNER_TEMP/aws.log" 2>&1 || report app
+  code="$(packaged_code "$bucket" "$prefix")" || exit 1
   # The packaged template can be larger than what a request takes: it goes through the bucket.
   key="$prefix/$id.template"
   aws s3 cp "$RUNNER_TEMP/app.packaged.yaml" "s3://$bucket/$key" --sse AES256 --region "$APP_REGION" \
@@ -244,6 +307,7 @@ plan() {
   create_change_set app "$id" --capabilities "$capabilities" \
     --template-url "https://$bucket.s3.$APP_REGION.amazonaws.com/$key"
   app=$CHANGES
+  [[ $app != changes ]] || require_packaged_template "$id"
   if [[ $app == changes ]]; then show_changes app; else say "" && say "Application stack: no changes."; fi
 
   # The edge stack needs the distribution of the application stack, which does not exist before its first creation.
@@ -278,8 +342,8 @@ plan() {
     say "Edge stack: not planned, the application stack has no distribution yet. After \`apply\`, run \`deploy\` again."
   fi
   mkdir -p "$RUNNER_TEMP/plan"
-  jq -n --arg plan "$id" --arg app "$app" --arg edge "$edge" '{plan: $plan, app: $app, edge: $edge}' \
-    >"$RUNNER_TEMP/plan/plan.json"
+  jq -n --arg plan "$id" --arg app "$app" --arg edge "$edge" --argjson code "$code" \
+    '{plan: $plan, app: $app, edge: $edge, code: $code}' >"$RUNNER_TEMP/plan/plan.json"
   say ""
   [[ $app != none || $edge != none ]] || say "Nothing to change in the stacks. \`apply\` publishes the site."
   say "Nothing was executed. To apply it, run the workflow \`apply\` on \`main\` with: \`$id\`"
@@ -384,7 +448,8 @@ apply() { # apply <plan>
     say "Email of the attempts: $email"
     [[ $email == confirmed ]] || die "Confirm the email first (docs/runbook.md). Nothing was executed"
   fi
-  # Both are checked before either is executed.
+  # Everything is checked before anything is executed.
+  [[ $app != changes ]] || require_planned_code "$record"
   [[ $edge != changes ]] || require_available edge "$1"
   if [[ $app == changes ]]; then
     require_available app "$1"

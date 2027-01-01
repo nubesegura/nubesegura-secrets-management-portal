@@ -128,7 +128,7 @@ jobs:
           DEVELOP_ACCOUNT_ID: ${{ secrets.DEVELOP_ACCOUNT_ID }}
           PRODUCTION_ACCOUNT_ID: ${{ secrets.PRODUCTION_ACCOUNT_ID }}
         run: bash scripts/changesets.sh plan
-      # State words only: which stacks have a change set to execute.
+      # Which stacks have a change set to execute, and the key and digest of each code object. Nothing private.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deploy-plan

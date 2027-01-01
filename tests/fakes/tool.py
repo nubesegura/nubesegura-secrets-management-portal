@@ -5,6 +5,7 @@ every call is also recorded. Its answers hold the values of LEAKS, which must ne
 import json
 import os
 import sys
+import zipfile
 from pathlib import Path
 
 LEAKS = ["123456789012", "arn:aws:", "owner@example.com", "bckt-private"]
@@ -30,9 +31,19 @@ def fail(message: str) -> None:
     sys.exit(255)
 
 
+# The one code object of the artifacts bucket.
+stored = path.with_name("code.zip")
+
 if tool == "sam":
     print(f"Uploading to {ARN}")
-    Path(option("--output-template-file")).write_text("Resources: {}\n")
+    source = Path("src/backend")
+    with zipfile.ZipFile(stored, "w") as archive:
+        for file in sorted(source.rglob("*")):
+            archive.write(file, file.relative_to(source))
+        if state.get("code_replaced_at_upload"):
+            archive.writestr("planted.py", "")
+    uri = f"s3://{option('--s3-bucket')}/{option('--s3-prefix')}/0123abc"
+    Path(option("--output-template-file")).write_text(f"Resources:\n  CodeUri: {uri}\n")
 elif tool == "gh":
     print(state["head"] if args[1].endswith("commits/main") else json.dumps({"workflow_runs": state["runs"]}))
 elif args[0] == "sns":
@@ -43,7 +54,8 @@ elif args[0] == "sns":
 elif args[0] == "ssm":
     print("bckt-private")
 elif args[0] == "s3":
-    pass
+    if args[2].startswith("s3://"):
+        Path(args[3]).write_bytes(stored.read_bytes())
 else:
     operation, name = args[1], option("--stack-name")
     stack = state["stacks"].get(name)
@@ -78,6 +90,10 @@ else:
             state["stacks"][name] = {"status": "REVIEW_IN_PROGRESS", "parameters": {}}
         save()
         print(ARN)
+    elif operation == "get-template":
+        # What CloudFormation read from the bucket: the packaged template, unless the test changes it.
+        body = path.with_name("app.packaged.yaml").read_text()
+        print(json.dumps({"TemplateBody": body.rstrip("\n") + state.get("template_suffix", "\n")}))
     elif operation == "describe-change-set":
         if key not in state["sets"]:
             fail("ChangeSet does not exist")

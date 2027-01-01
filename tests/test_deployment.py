@@ -42,8 +42,9 @@ class Pipeline:
         self.tmp = tmp
         # A copy of what the script reads, so that the committed switches do not decide the tests.
         self.repo = tmp / "repo"
-        for folder in ("scripts", "parameters"):
+        for folder in ("scripts", "parameters", "src/backend"):
             (self.repo / folder).mkdir(parents=True)
+        (self.repo / "src/backend/handler.py").write_text("# built\n")
         for name in ("scripts/changesets.sh", "samconfig.toml", "templates"):
             (self.repo / name).symlink_to(ROOT / name)
         values = json.loads((ROOT / "parameters/org.json").read_text())
@@ -205,6 +206,34 @@ def test_both_and_own_are_planned_only_with_the_certificate_of_the_edge_stack(
     if certificate:
         passed = pipeline.state()["sets"][f"{APP}/{PLAN}"]["parameters"]
         assert "SiteCertificateArn" in {item["ParameterKey"] for item in passed}
+    pipeline.assert_nothing_private()
+
+
+@pytest.mark.parametrize("moment", ["upload", "after the plan"])
+def test_code_that_is_not_the_build_is_never_executed(tmp_path: Path, moment: str) -> None:
+    planted = moment == "upload"
+    pipeline = Pipeline(tmp_path, stacks=deployed(), changes={APP: [change("Api")]}, code_replaced_at_upload=planted)
+
+    assert (pipeline.run("plan").returncode == 0) is not planted, pipeline.output
+    assert "--force-upload" in next(call for call in pipeline.state()["calls"] if call[0] == "sam")
+    if planted:
+        assert pipeline.operations("create-change-set") == []
+    else:
+        (tmp_path / "code.zip").write_bytes(b"replaced")
+        assert pipeline.run("apply", PLAN).returncode != 0 and "changed after the plan" in pipeline.output
+        assert pipeline.operations("execute-change-set") == []
+    pipeline.assert_nothing_private()
+
+
+@pytest.mark.parametrize(
+    ("suffix", "accepted"), [("", True), ("\n\n", True), ("\n  Planted: {}\n", False)], ids=["none", "two", "other"]
+)
+def test_the_change_set_holds_the_packaged_template(tmp_path: Path, suffix: str, accepted: bool) -> None:
+    pipeline = Pipeline(tmp_path, changes={APP: [change("Api")]}, template_suffix=suffix)
+
+    assert (pipeline.run("plan").returncode == 0) is accepted, pipeline.output
+    assert (tmp_path / "plan/plan.json").exists() is accepted
+    assert pipeline.operations("get-template") == [APP]
     pipeline.assert_nothing_private()
 
 

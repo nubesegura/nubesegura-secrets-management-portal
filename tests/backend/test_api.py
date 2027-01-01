@@ -100,6 +100,36 @@ def test_the_access_line_has_no_name(directory: Directory, capsys: pytest.Captur
     }
 
 
+@pytest.mark.parametrize(
+    ("use", "subject", "logged"),
+    [
+        ("access", "sub-1", {"sub": "sub-1", "reason": "not_id_token"}),
+        ("access", "a\nb\x1b" + "c" * 600, {"sub": "a b " + "c" * 508, "reason": "not_id_token"}),
+        ("access", "", {}),
+        ("access", 7, {}),
+    ],
+)
+def test_the_access_line_names_the_subject_of_another_token(
+    directory: Directory, capsys: pytest.CaptureFixture[str], use: str, subject: Any, logged: dict[str, str]
+) -> None:
+    response = build_history(environment(), directory)(event("GET /api/session", use=use, subject=subject))
+    assert response == {"statusCode": 401, "headers": {"cache-control": "no-store"}}
+    line = json.loads(capsys.readouterr().out)
+    expected = {"level": "INFO", "event": "access", "route": "GET /api/session", "result": "401", "reference": "req-1"}
+    assert {name: value for name, value in line.items() if name != "time"} == expected | logged
+    assert directory.lookups == 0
+
+
+def test_a_token_without_its_use_is_refused_and_its_subject_logged(
+    directory: Directory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    request_event = event("GET /api/session")
+    del request_event["requestContext"]["authorizer"]["jwt"]["claims"]["token_use"]
+    assert build_history(environment(), directory)(request_event)["statusCode"] == 401
+    line = json.loads(capsys.readouterr().out)
+    assert (line["sub"], line["reason"], directory.lookups) == ("sub-1", "not_id_token", 0)
+
+
 def test_an_sdk_error_is_logged_without_its_text(capsys: pytest.CaptureFixture[str]) -> None:
     class Broken(Directory):
         def find_user(self, user_name: str, group_ids: Any) -> Any:

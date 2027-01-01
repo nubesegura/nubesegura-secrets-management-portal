@@ -8,6 +8,13 @@ a chat. Stacks: `stk-useast2-secretsportal-app-org` (`us-east-2`) and `stk-useas
 1. A merge into `main` runs `deploy`, which only prepares and shows the change sets. It can also be started by hand.
 2. Read the summary, above all the rows marked deleted or replaced.
 3. Start `apply` on `main` with the plan shown by that run. Change sets and artifacts are usable for 7 days.
+   `apply` stops, with nothing executed, if the code in the artifacts bucket is no longer that of the plan: run `deploy`
+   again and find out who wrote to the bucket. `deploy` stops the same way if the template of its change set is not
+   the one that it packaged.
+
+The policies of the records table and of the topic of attempts reserve their management to the deploy role, break-glass
+and root. A stack operation from the console or your computer that touches them (rollback, deletion) needs one of the
+last two; an administrator role is refused.
 
 Secrets of the environment `infra`: `ROLE_ARN`, `ALERT_EMAIL`, `IDENTITY_STORE_ID`, `INSTANCE_KEY_ARN`, `GROUP_IDS`
 (always); `SAML_METADATA_URL` (with `LoginEnabled` true); `ORGANIZATION_ID` (with `Targets` practice); `DEVELOP_ACCOUNT_ID`, `PRODUCTION_ACCOUNT_ID` (when `Targets`
@@ -94,7 +101,8 @@ Do these in order. Emptying the bucket needs the break-glass role, and so do the
 3. With an own address, ask `nubesegura-aws-dns` to remove its aliases.
 4. Turn off the termination protection of both stacks, and the deletion protection where it blocks the deletion.
 5. Empty the bucket of the site, all versions included.
-6. Delete the application stack first, then the edge stack: the distribution uses the site certificate. The table and
+6. Delete the application stack first, with the break-glass role (for the topic of attempts), then the edge stack: the
+   distribution uses the site certificate. The table and
    the user pool are retained, and the key waits 30 days. Repeat a deletion that fails.
 7. Open the policy of the table and delete it and the user pool. The records are lost.
 8. Once the certificates are deleted, ask for the removal of the validation records.
@@ -143,7 +151,7 @@ still loads the page, without data, and its sign-in fails.
 ## Confirm the email
 
 Three subscriptions wait for confirmation after the first deployment: attempts and alarms (`us-east-2`) and alarms
-(`us-east-1`). They expire within days. Take the token from the link of each message and confirm it signed in, so that
+(`us-east-1`). They expire within days; asking again for the confirmation of the attempts needs break-glass or root. Take the token from the link of each message and confirm it signed in, so that
 the link of a later message cannot cancel the notices:
 
 ```bash
@@ -201,6 +209,7 @@ stays recoverable for 30 days. A form opened before the change is rejected and o
 
 The records can be restored to any moment of the last 7 days, always into a new table. The policy of the table denies
 the restore to everyone: the break-glass role removes that statement first and puts it back afterwards. The new table
-has no resource policy, no automatic deletion, no recovery and no deletion protection. Before anyone uses it, apply the
-policy of the original, with the new table name, and turn the other three on. The portal keeps reading the original
+has no resource policy, no automatic deletion, no recovery and no deletion protection. Before anyone uses it, with the
+break-glass role, turn the last three on and then apply the policy of the original, with the new table name (once it is
+applied, only break-glass, root and the deploy role can change those settings). The portal keeps reading the original
 table; copying records back into it is a separate, reviewed step.
