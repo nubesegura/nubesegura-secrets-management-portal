@@ -1,0 +1,7 @@
+{
+  "@@locale": "en",
+  "appTitle": "Secrets portal",
+  "closedMessage": "The portal is not open yet.",
+  "unexpectedError": "Something went wrong.",
+  "tryAgain": "Try again"
+}
