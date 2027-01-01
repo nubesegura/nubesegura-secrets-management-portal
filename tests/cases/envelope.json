@@ -1,0 +1,43 @@
+{
+  "about": "One AES-256-GCM case shared by the backend and the site. TEST KEY AND IV ARE FAKE AND PUBLIC: never use them outside tests. The additional authenticated data are the UTF-8 bytes of `context`, also given as `aad_base64`. `ciphertext` ends with the tag of 16 bytes. Each entry of `altered` replaces one input of the case.",
+  "name": "one key, reason with a non-ASCII character",
+  "fake_aes_key_base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+  "iv": "AAECAwQFBgcICQoL",
+  "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Fake change of the demo password, café\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+  "aad_base64": "eyJ2IjoxLCJjaGFuZ2VfaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJ1c2VyIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA5IiwiYWNjb3VudCI6ImRldmVsb3AiLCJzZWNyZXQiOiJkZW1vL2FwcC9kYXRhYmFzZS1BYkNkRWYiLCJ3YXkiOiJrZXkiLCJrZXlfbmFtZSI6InBhc3N3b3JkIiwiZXhwZWN0ZWRfdmVyc2lvbiI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsInJlYXNvbiI6IkZha2UgY2hhbmdlIG9mIHRoZSBkZW1vIHBhc3N3b3JkLCBjYWbDqSIsImtleV9pZCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMyJ9",
+  "plaintext": "FAKE-value-for-tests-only",
+  "ciphertext": "zop4Fy2L7pW3HX+DknHzeDEf3OmS8uGatkqUW1/kWnfM5cTimMp2MX8=",
+  "code": null,
+  "altered": [
+    {
+      "name": "one byte of the encrypted value",
+      "ciphertext": "z4p4Fy2L7pW3HX+DknHzeDEf3OmS8uGatkqUW1/kWnfM5cTimMp2MX8=",
+      "code": "altered"
+    },
+    {
+      "name": "one byte of the tag",
+      "ciphertext": "zop4Fy2L7pW3HX+DknHzeDEf3OmS8uGatkqUW1/kWnfM5cTimMp2MX4=",
+      "code": "altered"
+    },
+    {
+      "name": "one byte of the IV",
+      "iv": "AQECAwQFBgcICQoL",
+      "code": "altered"
+    },
+    {
+      "name": "context of another account",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"production\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Fake change of the demo password, café\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "altered"
+    },
+    {
+      "name": "context of another secret",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/api-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Fake change of the demo password, café\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "altered"
+    },
+    {
+      "name": "same context written with spaces",
+      "context": "{\"v\": 1, \"change_id\": \"00000000-0000-4000-8000-000000000001\", \"user\": \"00000000-0000-4000-8000-000000000009\", \"account\": \"develop\", \"secret\": \"demo/app/database-AbCdEf\", \"way\": \"key\", \"key_name\": \"password\", \"expected_version\": \"00000000-0000-4000-8000-000000000002\", \"reason\": \"Fake change of the demo password, café\", \"key_id\": \"00000000-0000-4000-8000-000000000003\"}",
+      "code": "altered"
+    }
+  ]
+}

@@ -1,0 +1,701 @@
+openapi: 3.1.0
+info:
+  title: Secrets Management Portal API
+  version: '1'
+  description: >-
+    API of the secrets management portal. The site calls it on its own address, under `/api/`, in UTF-8. Every answer
+    of a function carries `Cache-Control: no-store`. Times are ISO 8601 in UTC. Unknown fields are rejected in
+    requests. No answer ever contains the value of a secret, or a part of it. API Gateway and the edge function of
+    CloudFront can also answer on their own (401, 429, and other statuses for a route, method or size they do not
+    admit); those bodies are not part of this contract.
+servers:
+  - url: https://{host}
+    variables:
+      host:
+        default: portal.example.com
+        description: Address of the portal
+security:
+  - idToken: []
+paths:
+  /api/session:
+    get:
+      operationId: getSession
+      summary: Who the user is
+      description: For any signed-in user. A user of neither group receives `access` `none` and no accounts.
+      responses:
+        '200':
+          description: The user, the access and the accounts.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+              example:
+                user_name: demo.user
+                access: secops
+                mode: accounts
+                accounts:
+                  - {slug: develop, name: Develop, environment: development}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AccessNotVerified'
+  /api/secrets:
+    get:
+      operationId: listSecrets
+      summary: Enabled secrets of one account
+      description: For the group `SecOps` only.
+      parameters:
+        - $ref: '#/components/parameters/Account'
+      responses:
+        '200':
+          description: The enabled secrets. `complete` is `false` when the list is partial.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretList'
+              example:
+                account: develop
+                complete: true
+                secrets:
+                  - secret: demo/app/database-AbCdEf
+                    name: demo/app/database
+                    description: Demo database
+                    last_changed: '2026-12-30T09:12:00Z'
+                    changeable: true
+                    why_not: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoAccess'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AccountUnavailable'
+  /api/secret:
+    get:
+      operationId: getSecret
+      summary: What the change form needs
+      description: >-
+        For the group `SecOps` only. A secret without the enabling tag, a secret that does not exist and an account
+        outside the list give the same answer, 404.
+      parameters:
+        - $ref: '#/components/parameters/Account'
+        - name: secret
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: The secret, its current version and the public key. Never its value.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretForm'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoAccess'
+        '404':
+          $ref: '#/components/responses/SecretNotAvailable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AccountUnavailable'
+  /api/changes:
+    post:
+      operationId: changeSecret
+      summary: Change the value of a secret
+      description: >-
+        For the group `SecOps` only. The account, the secret, the way, the key name and the reason are read only from
+        `context`. The same `change_id` with the same person and context returns the stored result without writing
+        again, or `unknown` with cause `in_progress` while the first request runs. A page that gets no answer, a 502
+        or a 504 waits 2 seconds, sends the same body once more and then shows "Unknown".
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeRequest'
+      responses:
+        '200':
+          description: An attempt of `SecOps` that got a record, whatever its result.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeResult'
+              example:
+                change_id: 00000000-0000-4000-8000-000000000001
+                result: changed
+                cause: null
+                time: '2026-12-31T15:04:05Z'
+                notice: sent
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The user is not of `SecOps`. The attempt is recorded and nothing changed.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoAccessError'
+        '413':
+          description: >-
+            The request is too large. The edge function answers first for more than 100,000 bytes, with a body that is
+            not part of this contract.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TooLargeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: Nothing changed. The groups could not be checked, or the attempt could not be recorded.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NothingChangedError'
+              example:
+                error: {code: not_recorded, reference: example-request-id}
+  /api/history:
+    get:
+      operationId: getHistory
+      summary: Records of the attempts
+      description: >-
+        For the groups `SecOps` and `Auditor`. Newest first, at most 50 records a page. A record meets every filter
+        given. A page can have few records or none and still have `next`.
+      parameters:
+        - name: from
+          in: query
+          description: First day, inclusive.
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          description: Last day, inclusive.
+          schema: {type: string, format: date}
+        - name: account
+          in: query
+          schema:
+            $ref: '#/components/schemas/Slug'
+        - name: secret
+          in: query
+          description: Part of the secret, without distinguishing case.
+          schema: {type: string}
+        - name: person
+          in: query
+          description: Part of the user name, without distinguishing case.
+          schema: {type: string}
+        - name: result
+          in: query
+          schema:
+            $ref: '#/components/schemas/Result'
+        - name: cursor
+          in: query
+          description: The `next` of the previous page.
+          schema: {type: string}
+      responses:
+        '200':
+          description: One page of records.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryPage'
+              example:
+                records:
+                  - change_id: 00000000-0000-4000-8000-000000000001
+                    time: '2026-12-31T15:04:05Z'
+                    user_name: demo.user
+                    account: develop
+                    environment: development
+                    secret: demo/app/database
+                    way: key
+                    key_name: password
+                    reason: Monthly change of the demo password
+                    result: changed
+                    cause: null
+                    notice: sent
+                    practice: false
+                searched_until: '2026-12-01T00:00:00Z'
+                next: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoAccess'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: The history cannot be read, or the groups could not be checked. Never an empty history.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryUnavailableError'
+              example:
+                error: {code: history_not_available, reference: example-request-id}
+components:
+  securitySchemes:
+    idToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: ID token of the Cognito user pool.
+  headers:
+    NoStore:
+      schema: {type: string, const: no-store}
+  parameters:
+    Account:
+      name: account
+      in: query
+      required: true
+      description: Slug of the account, one of `practice`, `develop` and `production`.
+      schema: {type: string, minLength: 1}
+  responses:
+    BadRequest:
+      description: The request does not have the expected shape.
+      headers:
+        cache-control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BadRequestError'
+          example:
+            error: {code: bad_request, reference: example-request-id}
+    Unauthorized:
+      description: No valid ID token. Answered by API Gateway; the page shows that the session ended. No code.
+    NoAccess:
+      description: The groups of the user do not allow this route.
+      headers:
+        cache-control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/NoAccessError'
+          example:
+            error: {code: no_access, reference: example-request-id}
+    SecretNotAvailable:
+      description: Untagged secret, missing secret or account outside the list.
+      headers:
+        cache-control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SecretNotAvailableError'
+          example:
+            error: {code: secret_not_available, reference: example-request-id}
+    TooManyRequests:
+      description: Request limit. Answered by API Gateway. No code.
+    InternalError:
+      description: Unexpected failure in the function.
+      headers:
+        cache-control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/InternalError'
+          example:
+            error: {code: internal_error, reference: example-request-id}
+    AccessNotVerified:
+      description: The groups of the user could not be checked, so access is denied.
+      headers:
+        cache-control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AccessNotVerifiedError'
+          example:
+            error: {code: access_not_verified, reference: example-request-id}
+    AccountUnavailable:
+      description: >-
+        The account is not connected or does not answer (never an empty list), or the groups of the user could not be
+        checked.
+      headers:
+        cache-control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AccountUnavailableError'
+          example:
+            error: {code: account_not_available, reference: example-request-id}
+  schemas:
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, reference]
+          properties:
+            code: {type: string}
+            reference:
+              type: string
+              description: Request ID, to find the request in the logs.
+    BadRequestError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties: {error: {properties: {code: {const: bad_request}}}}
+    NoAccessError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties: {error: {properties: {code: {const: no_access}}}}
+    SecretNotAvailableError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties: {error: {properties: {code: {const: secret_not_available}}}}
+    TooLargeError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties: {error: {properties: {code: {const: too_large}}}}
+    InternalError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties: {error: {properties: {code: {const: internal_error}}}}
+    AccessNotVerifiedError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties: {error: {properties: {code: {const: access_not_verified}}}}
+    AccountUnavailableError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties: {error: {properties: {code: {enum: [account_not_available, access_not_verified]}}}}
+    NothingChangedError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties: {error: {properties: {code: {enum: [not_recorded, access_not_verified]}}}}
+    HistoryUnavailableError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties: {error: {properties: {code: {enum: [history_not_available, access_not_verified]}}}}
+    Slug:
+      type: string
+      enum: [practice, develop, production]
+    Environment:
+      type: string
+      enum: [development, production, practice]
+    Way:
+      type: string
+      enum: [text, json, key]
+    Result:
+      type: string
+      enum: [changed, failed, rejected, unknown]
+    Timestamp:
+      type: string
+      format: date-time
+      pattern: Z$
+    WhyNot:
+      type: [string, 'null']
+      enum: [rotates, managed, replica, null]
+    Session:
+      type: object
+      additionalProperties: false
+      required: [user_name, access, mode, accounts]
+      properties:
+        user_name: {type: string}
+        access: {type: string, enum: [secops, auditor, none]}
+        mode: {type: string, enum: [none, practice, accounts]}
+        accounts:
+          type: array
+          description: For `secops` and `auditor`. Empty for `none`.
+          items:
+            type: object
+            additionalProperties: false
+            required: [slug, name, environment]
+            properties:
+              slug:
+                $ref: '#/components/schemas/Slug'
+              name: {type: string}
+              environment:
+                $ref: '#/components/schemas/Environment'
+    SecretList:
+      type: object
+      additionalProperties: false
+      required: [account, complete, secrets]
+      properties:
+        account:
+          $ref: '#/components/schemas/Slug'
+        complete:
+          type: boolean
+          description: '`false` above 1,000 secrets or 2.5 seconds.'
+        secrets:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [secret, name, description, last_changed, changeable, why_not]
+            properties:
+              secret:
+                type: string
+                description: Name with the suffix of AWS.
+              name: {type: string}
+              description: {type: [string, 'null']}
+              last_changed:
+                type: [string, 'null']
+                format: date-time
+                pattern: Z$
+              changeable: {type: boolean}
+              why_not:
+                $ref: '#/components/schemas/WhyNot'
+    SecretForm:
+      type: object
+      additionalProperties: false
+      required: [account, secret, name, changeable, why_not, expected_version, key_id, public_key]
+      properties:
+        account:
+          $ref: '#/components/schemas/Slug'
+        secret: {type: string}
+        name: {type: string}
+        changeable: {type: boolean}
+        why_not:
+          $ref: '#/components/schemas/WhyNot'
+        expected_version:
+          type: [string, 'null']
+          description: Current version of the secret; `null` for a secret without value.
+        key_id:
+          type: string
+          description: KMS key ID, never its ARN.
+        public_key:
+          type: string
+          contentEncoding: base64
+          description: RSA 3072 public key (SPKI, DER) in base64.
+    ChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [context, wrapped_key, iv, ciphertext]
+      properties:
+        context:
+          type: string
+          contentMediaType: application/json
+          contentSchema:
+            $ref: '#/components/schemas/Context'
+          description: >-
+            JSON text of the schema `Context`. Its exact UTF-8 bytes, as sent, are the additional authenticated data of
+            AES-256-GCM; nobody writes it again.
+        wrapped_key:
+          type: string
+          contentEncoding: base64
+          pattern: ^[A-Za-z0-9+/]{512}$
+          description: The AES-256 key wrapped with RSA-OAEP SHA-256 and an empty label, 384 bytes in base64.
+        iv:
+          type: string
+          contentEncoding: base64
+          pattern: ^[A-Za-z0-9+/]{16}$
+          description: 12 bytes in base64.
+        ciphertext:
+          type: string
+          contentEncoding: base64
+          pattern: ^[A-Za-z0-9+/]+={0,2}$
+          description: >-
+            The new value encrypted with AES-256-GCM, with the tag of 128 bits at the end, in base64. For the way `key`
+            the value is the new text of that key.
+    Context:
+      type: object
+      additionalProperties: false
+      required: [v, change_id, user, account, secret, way, key_name, expected_version, reason, key_id]
+      properties:
+        v: {const: 1}
+        change_id:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+        user:
+          type: string
+          minLength: 1
+          description: The `sub` of the token.
+        account:
+          type: string
+          minLength: 1
+          description: A slug. One that is not in the list is rejected with `secret_not_available`.
+        secret: {type: string, minLength: 1}
+        way:
+          $ref: '#/components/schemas/Way'
+        key_name:
+          type: [string, 'null']
+          description: Text for the way `key`, `null` for the others.
+        expected_version:
+          type: [string, 'null']
+          description: '`null` only for a secret without value, which admits `text` and `json`.'
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Counted in Unicode code points.
+        key_id: {type: string, minLength: 1}
+    ChangeResult:
+      type: object
+      additionalProperties: false
+      required: [change_id, result, cause, time, notice]
+      properties:
+        change_id:
+          type: string
+          format: uuid
+        result:
+          $ref: '#/components/schemas/Result'
+        cause: {type: [string, 'null']}
+        time:
+          $ref: '#/components/schemas/Timestamp'
+        notice:
+          type: string
+          enum: [sent, failed]
+      oneOf:
+        - properties: {result: {const: changed}, cause: {type: 'null'}}
+        - properties:
+            result: {const: rejected}
+            cause: {$ref: '#/components/schemas/RejectedCause'}
+        - properties:
+            result: {const: failed}
+            cause: {$ref: '#/components/schemas/FailedCause'}
+        - properties:
+            result: {const: unknown}
+            cause: {$ref: '#/components/schemas/UnknownCause'}
+    RejectedCause:
+      type: string
+      enum:
+        - not_allowed
+        - access_not_verified
+        - bad_request
+        - altered
+        - key_changed
+        - secret_not_available
+        - not_changeable
+        - changed_meanwhile
+        - key_not_found
+        - key_not_text
+        - not_json_object
+        - invalid_json
+        - reason_invalid
+        - empty_value
+        - too_large
+        - repeated_id
+    FailedCause:
+      type: string
+      enum: [account_not_available, encryption_key_denied, aws_error, no_time, internal_error]
+    UnknownCause:
+      type: string
+      enum: [not_confirmed, in_progress, result_not_recorded]
+    HistoryPage:
+      type: object
+      additionalProperties: false
+      required: [records, searched_until, next]
+      properties:
+        records:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Record'
+        searched_until:
+          $ref: '#/components/schemas/Timestamp'
+        next:
+          type: [string, 'null']
+          description: Opaque cursor. `null` is the only sign of the end.
+    Record:
+      type: object
+      description: The fields read from `context` are `null` when they could not be read.
+      additionalProperties: false
+      required:
+        - change_id
+        - time
+        - user_name
+        - account
+        - environment
+        - secret
+        - way
+        - key_name
+        - reason
+        - result
+        - cause
+        - notice
+        - practice
+      properties:
+        change_id:
+          type: string
+          format: uuid
+        time:
+          $ref: '#/components/schemas/Timestamp'
+        user_name: {type: string}
+        account: {type: [string, 'null']}
+        environment:
+          type: [string, 'null']
+          enum: [development, production, practice, null]
+        secret: {type: [string, 'null']}
+        way:
+          type: [string, 'null']
+          enum: [text, json, key, null]
+        key_name: {type: [string, 'null']}
+        reason: {type: [string, 'null']}
+        result:
+          $ref: '#/components/schemas/Result'
+          description: A record without a stored result is `unknown`.
+        cause: {type: [string, 'null']}
+        notice:
+          type: string
+          enum: [sent, failed, not_confirmed]
+        practice: {type: boolean}
+      oneOf:
+        - properties: {result: {const: changed}, cause: {type: 'null'}}
+        - properties:
+            result: {const: rejected}
+            cause: {$ref: '#/components/schemas/RejectedCause'}
+        - properties:
+            result: {const: failed}
+            cause: {$ref: '#/components/schemas/FailedCause'}
+        - properties:
+            result: {const: unknown}
+            cause:
+              oneOf:
+                - $ref: '#/components/schemas/UnknownCause'
+                - type: 'null'

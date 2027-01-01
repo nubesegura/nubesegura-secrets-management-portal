@@ -1,0 +1,376 @@
+{
+  "about": "Shared cases of the change rules, read by the backend and by the site. Every name and value is fake. `code` is a cause of docs/openapi.yaml, or null when accepted. `context` is the exact text that travels. A value written as an object is prefix + repeat (count times) + suffix; its size is counted in UTF-8 bytes. `result` is compared after removing the white space outside strings. `line` and `column` start at 1.",
+  "contexts": [
+    {
+      "name": "one key",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": null
+    },
+    {
+      "name": "plain text on a secret without value",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"text\",\"key_name\":null,\"expected_version\":null,\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": null
+    },
+    {
+      "name": "whole JSON in production",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"production\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"json\",\"key_name\":null,\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": null
+    },
+    {
+      "name": "reason of 10 characters",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"aaaaaaaaaa\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": null
+    },
+    {
+      "name": "reason of 500 characters",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": null
+    },
+    {
+      "name": "reason of 500 characters outside the basic plane",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀𝐀\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": null
+    },
+    {
+      "name": "reason of 9 characters",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"aaaaaaaaa\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "reason_invalid"
+    },
+    {
+      "name": "reason of 501 characters",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "reason_invalid"
+    },
+    {
+      "name": "reason of 5 characters that take 10 UTF-16 units",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"𝐀𝐀𝐀𝐀𝐀\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "reason_invalid"
+    },
+    {
+      "name": "empty reason",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "reason_invalid"
+    },
+    {
+      "name": "null reason",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":null,\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "reason_invalid"
+    },
+    {
+      "name": "missing reason",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "reason_invalid"
+    },
+    {
+      "name": "not JSON",
+      "context": "{",
+      "code": "bad_request"
+    },
+    {
+      "name": "not an object",
+      "context": "[]",
+      "code": "bad_request"
+    },
+    {
+      "name": "unknown field",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\",\"extra\":\"x\"}",
+      "code": "bad_request"
+    },
+    {
+      "name": "missing field",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "bad_request"
+    },
+    {
+      "name": "other version of the format",
+      "context": "{\"v\":2,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "bad_request"
+    },
+    {
+      "name": "change_id that is not a UUID version 4",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-1000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "bad_request"
+    },
+    {
+      "name": "unknown way",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"binary\",\"key_name\":null,\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "bad_request"
+    },
+    {
+      "name": "way key without key name",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":null,\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "bad_request"
+    },
+    {
+      "name": "way text with a key name",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"text\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "bad_request"
+    },
+    {
+      "name": "way key on a secret without value",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":null,\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "bad_request"
+    },
+    {
+      "name": "secret that is not text",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":1,\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "bad_request"
+    }
+  ],
+  "whole_json": [
+    {
+      "name": "object",
+      "value": "{\"username\":\"demo\",\"password\":\"fake-value\"}",
+      "code": null
+    },
+    {
+      "name": "empty object",
+      "value": "{}",
+      "code": null
+    },
+    {
+      "name": "object with white space and nesting",
+      "value": "\n{\n  \"a\": {\"b\": [1, null, true]}\n}\n",
+      "code": null
+    },
+    {
+      "name": "empty text",
+      "value": "",
+      "code": "empty_value"
+    },
+    {
+      "name": "array",
+      "value": "[1,2]",
+      "code": "not_json_object"
+    },
+    {
+      "name": "text value",
+      "value": "\"fake-value\"",
+      "code": "not_json_object"
+    },
+    {
+      "name": "number",
+      "value": "5",
+      "code": "not_json_object"
+    },
+    {
+      "name": "null",
+      "value": "null",
+      "code": "not_json_object"
+    },
+    {
+      "name": "missing comma",
+      "value": "{\n  \"a\": \"x\"\n  \"b\": \"y\"\n}",
+      "code": "invalid_json",
+      "line": 3,
+      "column": 3
+    },
+    {
+      "name": "missing closing brace",
+      "value": "{\"a\":\"x\"",
+      "code": "invalid_json"
+    },
+    {
+      "name": "text after the object",
+      "value": "{\"a\":\"x\"} x",
+      "code": "invalid_json"
+    },
+    {
+      "name": "single quotes",
+      "value": "{'a':'x'}",
+      "code": "invalid_json"
+    },
+    {
+      "name": "NaN",
+      "value": "{\"a\":NaN}",
+      "code": "invalid_json"
+    },
+    {
+      "name": "repeated name",
+      "value": "{\"a\":\"x\",\"a\":\"y\"}",
+      "code": "invalid_json"
+    },
+    {
+      "name": "repeated name in a nested object",
+      "value": "{\"a\":{\"b\":1,\"b\":2}}",
+      "code": "invalid_json"
+    },
+    {
+      "name": "65,536 bytes",
+      "value": {
+        "prefix": "{\"a\":\"",
+        "repeat": "a",
+        "count": 65528,
+        "suffix": "\"}"
+      },
+      "code": null
+    },
+    {
+      "name": "65,537 bytes",
+      "value": {
+        "prefix": "{\"a\":\"",
+        "repeat": "a",
+        "count": 65529,
+        "suffix": "\"}"
+      },
+      "code": "too_large"
+    }
+  ],
+  "plain_text": [
+    {
+      "name": "one character",
+      "value": "x",
+      "code": null
+    },
+    {
+      "name": "only white space",
+      "value": " ",
+      "code": null
+    },
+    {
+      "name": "text that looks like broken JSON",
+      "value": "{not json",
+      "code": null
+    },
+    {
+      "name": "empty text",
+      "value": "",
+      "code": "empty_value"
+    },
+    {
+      "name": "65,536 bytes",
+      "value": {
+        "prefix": "",
+        "repeat": "a",
+        "count": 65536,
+        "suffix": ""
+      },
+      "code": null
+    },
+    {
+      "name": "65,537 bytes",
+      "value": {
+        "prefix": "",
+        "repeat": "a",
+        "count": 65537,
+        "suffix": ""
+      },
+      "code": "too_large"
+    },
+    {
+      "name": "65,538 bytes in 32,769 characters",
+      "value": {
+        "prefix": "",
+        "repeat": "é",
+        "count": 32769,
+        "suffix": ""
+      },
+      "code": "too_large"
+    }
+  ],
+  "one_key": [
+    {
+      "name": "only that key changes",
+      "current": "{\"username\":\"demo\",\"password\":\"fake-old\",\"port\":5432}",
+      "key_name": "password",
+      "value": "fake-new",
+      "code": null,
+      "result": "{\"username\":\"demo\",\"password\":\"fake-new\",\"port\":5432}"
+    },
+    {
+      "name": "numbers keep their written form",
+      "current": "{ \"password\": \"fake-old\", \"ratio\": 1.50, \"big\": 12345678901234567890, \"exp\": 1E3, \"zero\": -0, \"flag\": true, \"none\": null, \"list\": [1.0, \"a b\"], \"nested\": {\"password\": \"kept\"} }",
+      "key_name": "password",
+      "value": "fake-new",
+      "code": null,
+      "result": "{\"password\":\"fake-new\",\"ratio\":1.50,\"big\":12345678901234567890,\"exp\":1E3,\"zero\":-0,\"flag\":true,\"none\":null,\"list\":[1.0,\"a b\"],\"nested\":{\"password\":\"kept\"}}"
+    },
+    {
+      "name": "empty new value",
+      "current": "{\"username\":\"demo\",\"password\":\"fake-old\",\"port\":5432}",
+      "key_name": "password",
+      "value": "",
+      "code": "empty_value"
+    },
+    {
+      "name": "key that does not exist",
+      "current": "{\"username\":\"demo\",\"password\":\"fake-old\",\"port\":5432}",
+      "key_name": "token",
+      "value": "fake-new",
+      "code": "key_not_found"
+    },
+    {
+      "name": "name with another case",
+      "current": "{\"username\":\"demo\",\"password\":\"fake-old\",\"port\":5432}",
+      "key_name": "Password",
+      "value": "fake-new",
+      "code": "key_not_found"
+    },
+    {
+      "name": "key only at the second level",
+      "current": "{\"db\":{\"password\":\"fake-old\"}}",
+      "key_name": "password",
+      "value": "fake-new",
+      "code": "key_not_found"
+    },
+    {
+      "name": "dotted path",
+      "current": "{\"db\":{\"password\":\"fake-old\"}}",
+      "key_name": "db.password",
+      "value": "fake-new",
+      "code": "key_not_found"
+    },
+    {
+      "name": "value is a number",
+      "current": "{\"username\":\"demo\",\"password\":\"fake-old\",\"port\":5432}",
+      "key_name": "port",
+      "value": "fake-new",
+      "code": "key_not_text"
+    },
+    {
+      "name": "value is an object",
+      "current": "{\"password\":{\"a\":\"b\"}}",
+      "key_name": "password",
+      "value": "fake-new",
+      "code": "key_not_text"
+    },
+    {
+      "name": "value is null",
+      "current": "{\"password\":null}",
+      "key_name": "password",
+      "value": "fake-new",
+      "code": "key_not_text"
+    },
+    {
+      "name": "secret is plain text",
+      "current": "fake-old",
+      "key_name": "password",
+      "value": "fake-new",
+      "code": "not_json_object"
+    },
+    {
+      "name": "secret is an array",
+      "current": "[\"fake-old\"]",
+      "key_name": "password",
+      "value": "fake-new",
+      "code": "not_json_object"
+    },
+    {
+      "name": "result over 65,536 bytes",
+      "current": {
+        "prefix": "{\"note\":\"",
+        "repeat": "a",
+        "count": 65500,
+        "suffix": "\",\"password\":\"x\"}"
+      },
+      "key_name": "password",
+      "value": {
+        "prefix": "",
+        "repeat": "b",
+        "count": 13,
+        "suffix": ""
+      },
+      "code": "too_large"
+    }
+  ]
+}
