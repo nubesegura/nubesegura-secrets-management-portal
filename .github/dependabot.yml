@@ -30,6 +30,7 @@ updates:
     directories:
       - /
       - /src/backend
+      - /.github/deploy
     groups:
       security:
         applies-to: security-updates
