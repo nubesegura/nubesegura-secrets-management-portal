@@ -72,7 +72,7 @@ def test_record_as_the_site_reads_it() -> None:
         answer = body(read(table, user=user))
         assert answer["next"] is None
         (record,) = answer["records"]
-        assert record["secret"] == "demo/app/database"  # noqa: S105 - a fake name
+        assert record["secret"] == "demo/app/database-AbCdEf"  # noqa: S105 - a fake name
         assert (record["result"], record["cause"], record["notice"]) == ("unknown", None, "not_confirmed")
         assert record["time"] == "2026-12-31T10:00:00Z"
         assert "user_id" not in record and "sub" not in record
@@ -114,7 +114,6 @@ def test_a_slow_search_returns_what_it_has_and_how_far_it_looked() -> None:
         ({"from": "2026-12-02", "to": "2026-12-02"}, [2]),
         ({"account": "develop"}, [2]),
         ({"secret": "API"}, [3]),
-        ({"secret": "AbCdEf"}, []),
         ({"person": "Other"}, [3]),
         ({"result": "unknown"}, [1]),
         ({"result": "rejected", "account": "production", "person": "other"}, [3]),
@@ -156,6 +155,52 @@ def test_hostile_filters(query: dict[str, str]) -> None:
     response = read(table, query)
     assert (response["statusCode"], body(response)["error"]["code"]) == (400, "bad_request")
     assert not table.queries
+
+
+@pytest.mark.parametrize(
+    ("result", "cause", "secret", "shown"),
+    [
+        (Result.CHANGED, None, "demo/app-AbCdEf", "demo/app"),
+        (Result.UNKNOWN, Cause.NOT_CONFIRMED, "demo/app-AbCdEf", "demo/app"),
+        # Typed without the suffix and refused: cutting it would name another secret.
+        (Result.REJECTED, Cause.SECRET_NOT_AVAILABLE, "demo/app-server", "demo/app-server"),
+        (Result.FAILED, Cause.ACCOUNT_NOT_AVAILABLE, "prod/db-master", "prod/db-master"),
+        (None, None, "demo/app-AbCdEf", "demo/app-AbCdEf"),
+    ],
+)
+def test_the_name_is_cut_only_when_it_is_proven(
+    result: Result | None, cause: Cause | None, secret: str, shown: str
+) -> None:
+    table = Index()
+    add(table, 1, day(12, 1), None, secret=secret)
+    if result:
+        DynamoRecords(table, "table").complete(ATTEMPT.change_id[:-1] + "1", result, cause, NOW)
+    for text in (shown, secret):
+        (record,) = body(read(table, {"secret": text.removesuffix("-AbCdEf")}))["records"]
+        assert record["secret"] == shown
+
+
+@pytest.mark.parametrize(
+    ("stored", "shown"),
+    [
+        ({"result": "postponed", "cause": "altered"}, ("unknown", None)),
+        ({"result": "rejected", "cause": "a_new_cause"}, ("rejected", None)),
+    ],
+)
+def test_an_unknown_code_does_not_take_the_history_away(
+    stored: dict[str, str], shown: tuple[str, None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    table = Index()
+    add(table, 1, day(12, 1))
+    add(table, 2, day(12, 2), None)
+    number = f"{ATTEMPT.change_id[:-1]}2"
+    table.items[number] |= {name: {"S": value} for name, value in stored.items()}
+    response = read(table)
+    assert numbers(response) == [2, 1]
+    record = body(response)["records"][0]
+    assert (record["result"], record["cause"]) == shown
+    lines = [line for line in capsys.readouterr().out.splitlines() if "unreadable_record" in line]
+    assert lines and all(number in line and "a_new_cause" not in line and "postponed" not in line for line in lines)
 
 
 @pytest.mark.parametrize("broken", [True, False])

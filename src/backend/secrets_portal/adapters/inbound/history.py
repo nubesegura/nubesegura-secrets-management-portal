@@ -76,7 +76,7 @@ def _shown(record: Record) -> dict[str, Any]:
         "user_name": attempt.user_name,
         "account": attempt.account,
         "environment": attempt.environment,
-        "secret": None if attempt.secret is None else shown_name(attempt.secret),
+        "secret": shown_name(record),
         "way": attempt.way,
         "key_name": attempt.key_name,
         "reason": attempt.reason,

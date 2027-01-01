@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -54,6 +55,19 @@ def _item(attempt: Attempt) -> dict[str, Any]:
     return item
 
 
+def _known[Code: StrEnum](codes: type[Code], texts: dict[str, str], name: str) -> Code | None:
+    """A code that this version does not know, for example after a rollback, is read as absent."""
+    try:
+        return codes(texts[name]) if name in texts else None
+    except ValueError:
+        log_unreadable(texts["change_id"])
+        return None
+
+
+def log_unreadable(change_id: str | None) -> None:
+    _log.error("unreadable_record", extra={"change_id": change_id})
+
+
 def record_of(item: dict[str, Any]) -> Record:
     texts = {name: value["S"] for name, value in item.items() if "S" in value}
     attempt = Attempt(
@@ -64,8 +78,10 @@ def record_of(item: dict[str, Any]) -> Record:
         practice=item["practice"]["BOOL"],
         **{name: texts.get(name) for name in _OPTIONAL},
     )
-    result, cause = texts.get("result"), texts.get("cause")
-    return Record(attempt, Result(result) if result else None, Cause(cause) if cause else None, texts.get("notice"))
+    result = _known(Result, texts, "result")
+    # A cause says nothing without its result.
+    cause = _known(Cause, texts, "cause") if result else None
+    return Record(attempt, result, cause, texts.get("notice"))
 
 
 class DynamoRecords:

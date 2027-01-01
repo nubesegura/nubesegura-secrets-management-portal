@@ -16,7 +16,7 @@ Parameters:
     AllowedValues: [none, practice, develop, develop-and-production]
   SiteDomainName:
     Type: String
-    Description: Own name of the portal. Changing it replaces the certificate; see the runbook.
+    Description: Own name of the portal. Changing it replaces the certificate.
     AllowedPattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,}$"
   AddressStage:
     Type: String

@@ -141,8 +141,12 @@ def practice() -> Iterator[Server]:
 
 def test_every_check_passes_against_the_write_path(practice: Server) -> None:
     code, printed, _ = practice.run()
-    assert (code, "FAILED" in printed) == (0, False), printed
-    assert "secret 2 pair 20/20: ok" in printed
+    # The local server serves the two requests one after the other: they never compete.
+    assert (code, "FAILED" in printed) == (2, False), printed
+    assert "secret 2 pair 20/20: one winner, race not proved" in printed
+    assert not [line for line in printed.splitlines() if " pair " in line and ": ok" in line]
+    assert printed.count("aws logs filter-log-events") == 2
+    assert "NOT PROVED until" in printed
     assert "sends 84 emails" in printed
     assert len(practice.topic.sent) == 84
     assert "seed" not in printed.replace("secret 1 seed", "").replace("secret 2 seed", "")
@@ -153,7 +157,7 @@ def test_two_winners_stop_the_run(practice: Server, monkeypatch: pytest.MonkeyPa
 
     def careless(self: Any, path: str, body: dict[str, str] | None = None) -> Any:
         if body and '"way":"key"' in body["context"]:
-            return {"result": "changed", "cause": None}
+            return {"result": "changed", "cause": None, "change_id": "one"}
         return call(self, path, body)
 
     monkeypatch.setattr(live_check.Portal, "call", careless)
@@ -161,6 +165,13 @@ def test_two_winners_stop_the_run(practice: Server, monkeypatch: pytest.MonkeyPa
     assert code == 1
     assert "Two winners" in printed
     assert "pair 2/20" not in printed
+
+
+def test_both_practice_secrets_are_needed(practice: Server) -> None:
+    del practice.aws.items["demo/two-AbCdEf"]
+    code, printed, _ = practice.run()
+    assert (code, practice.posts) == (1, 0)
+    assert "Both practice secrets" in printed
 
 
 def test_nothing_is_sent_without_the_confirmation(practice: Server) -> None:

@@ -4,15 +4,22 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
-from secrets_portal.domain.causes import Result
+from secrets_portal.domain.causes import Cause, Result
 from secrets_portal.domain.records import Record
 
 # AWS adds a hyphen and six characters to the name in the ARN.
 _SUFFIX = re.compile(r"-[A-Za-z0-9]{6}$")
 
 
-def shown_name(secret: str) -> str:
-    return _SUFFIX.sub("", secret)
+def shown_name(record: Record) -> str | None:
+    """The name without the suffix of AWS, only when the record proves that it has one.
+
+    A write, done or in doubt, comes after the check that the name is the one of the secret. Any other record keeps
+    the name as it was sent: cutting it could show another secret.
+    """
+    secret = record.attempt.secret
+    written = record.result is Result.CHANGED or record.cause is Cause.NOT_CONFIRMED
+    return _SUFFIX.sub("", secret) if secret and written else secret
 
 
 def shown_result(record: Record) -> Result:
@@ -35,7 +42,7 @@ class Filters:
         attempt = record.attempt
         return (
             self.account in (None, attempt.account)
-            and (self.secret is None or self.secret.casefold() in shown_name(attempt.secret or "").casefold())
+            and (self.secret is None or self.secret.casefold() in (attempt.secret or "").casefold())
             and (self.person is None or self.person.casefold() in attempt.user_name.casefold())
             and self.result in (None, shown_result(record))
         )

@@ -5,7 +5,7 @@ from typing import Any
 from botocore.exceptions import BotoCoreError, ClientError
 
 from secrets_portal.adapters.outbound import clients
-from secrets_portal.adapters.outbound.dynamodb_records import record_of, unavailable
+from secrets_portal.adapters.outbound.dynamodb_records import log_unreadable, record_of, unavailable
 from secrets_portal.application.ports.history import Entry
 from secrets_portal.application.ports.records import RecordUnavailableError
 
@@ -21,8 +21,9 @@ def create_client() -> Any:
 def _entry(item: dict[str, Any]) -> Entry:
     try:
         return Entry(item["time_id"]["S"], int(item["expires_at"]["N"]), record_of(item))
-    except (KeyError, ValueError) as error:
+    except (KeyError, TypeError, ValueError) as error:
         # A record that cannot be read is not left out in silence.
+        log_unreadable(item.get("change_id", {}).get("S"))
         raise RecordUnavailableError("UnreadableRecord") from error
 
 

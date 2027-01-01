@@ -644,7 +644,10 @@ components:
           description: Opaque cursor. `null` is the only sign of the end.
     Record:
       type: object
-      description: The fields read from `context` are `null` when they could not be read.
+      description: >-
+        The fields read from `context` are `null` when they could not be read. `secret` has no suffix of AWS only when
+        the record proves the exact name (`changed`, or `not_confirmed`); otherwise it is the name as it was sent. A
+        stored code that is not known is read as absent: `result` `unknown`, or a `null` cause.
       additionalProperties: false
       required:
         - change_id
@@ -689,10 +692,16 @@ components:
         - properties: {result: {const: changed}, cause: {type: 'null'}}
         - properties:
             result: {const: rejected}
-            cause: {$ref: '#/components/schemas/RejectedCause'}
+            cause:
+              oneOf:
+                - $ref: '#/components/schemas/RejectedCause'
+                - type: 'null'
         - properties:
             result: {const: failed}
-            cause: {$ref: '#/components/schemas/FailedCause'}
+            cause:
+              oneOf:
+                - $ref: '#/components/schemas/FailedCause'
+                - type: 'null'
         - properties:
             result: {const: unknown}
             cause:

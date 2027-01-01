@@ -52,16 +52,26 @@ To close the portal at once, remove the assignment in IAM Identity Center (open 
 Order:
 
 1. Deploy the portal with `Targets` `none` or `practice`, so that the role of its change function exists.
-2. In the account to connect, the accounts baseline creates `iamr-useast2-accounts-secretswriter-org`, which trusts
-   that role. Without it the account is shown as not available.
-3. Set `DEVELOP_ACCOUNT_ID`, change `Targets` to `develop` in a pull request into `main`, then `deploy` and `apply`.
-   Coming from `practice`, the change set removes 2 secrets and 1 role, and no table, key or user pool.
-4. Change one test secret of Develop. Check its record and its email.
-5. Only then: the same baseline role in Production, `PRODUCTION_ACCOUNT_ID` and `develop-and-production`.
+2. Required before any real account: the permissions boundary that the accounts baseline sets in the account of the
+   portal allows it to assume roles inside the organization. Without it the accounts are shown as not available.
+3. In the account to connect, the accounts baseline creates `iamr-useast2-accounts-secretswriter-org`, which trusts
+   that role of the portal. Without it the account is shown as not available.
+4. Set `DEVELOP_ACCOUNT_ID`, change `Targets` to `develop` in a pull request into `main`, then `deploy` and `apply`.
+   Coming from `practice`, the plan marks 5 resources as deleted: the 2 practice secrets, their 2 resource policies and
+   the practice role. None of them is a table, key or user pool.
+5. Change one test secret of Develop. Check its record and its email.
+6. Only then: the same baseline role in Production, `PRODUCTION_ACCOUNT_ID` and `develop-and-production`.
 
 To undo a step, put the previous value back, then `deploy` and `apply`. To go back to `none`, the same with `none`: the
 portal loses the roles of the accounts, and the secrets, their tags and the history stay as they are. Deleting a secret
 of the environment `infra` disconnects nothing. Going back to `practice` creates the two example secrets again.
+
+Before leaving `practice`, prove two changes at the same time:
+
+1. Run `scripts/live_check.py` and confirm. It replaces the content of the two practice secrets and sends about 84
+   emails. It never reports the race as proved.
+2. Wait 2 minutes and run the two read-only count commands that it prints, one per secret.
+3. Each count must be 10 or more. With less the race is not proved: run it again, and connect no real account.
 
 When the step from `practice` to a real account stops:
 
@@ -75,11 +85,17 @@ When the step from `practice` to a real account stops:
 
 ## Remove the portal
 
-1. Set `Targets` to `none`. Copy the records first if they are needed.
+Do these in order. Emptying the bucket needs the break-glass role, and so do the table and the user pool.
+
+1. Set `Targets` to `none`, then `deploy` and `apply`. Copy the records first if they are needed.
 2. The accounts baseline removes its role from each account.
-3. Empty the bucket of the site, remove the deletion protections and delete the two stacks. The table and the user pool
-   are retained, and the key waits 30 days. Repeat a deletion that fails.
-4. With the break-glass role, open the policy of the table and delete it and the user pool. The records are lost.
+3. With an own address, ask `nubesegura-aws-dns` to remove its aliases.
+4. Turn off the termination protection of both stacks, and the deletion protection where it blocks the deletion.
+5. Empty the bucket of the site, all versions included.
+6. Delete the application stack first, then the edge stack: the distribution uses the site certificate. The table and
+   the user pool are retained, and the key waits 30 days. Repeat a deletion that fails.
+7. Open the policy of the table and delete it and the user pool. The records are lost.
+8. Once the certificates are deleted, ask for the removal of the validation records.
 
 ## Own address
 
@@ -112,6 +128,10 @@ The records of `<site>` and `<api>` belong to the repository `nubesegura-aws-dns
 5. Deploy with `both`. Sign in and out on `https://<site>/` and read the views.
 6. Change the start URL of the application in IAM Identity Center and sign in from its tile.
 7. Close the tabs still open at the AWS address, then deploy with `own`.
+
+If `apply` runs out of time while a certificate waits for its validation, the stack update goes on. Publish the
+validation records, wait for the stack to finish, then run `deploy` and `apply` again. If it cannot finish, cancel the
+stack update in CloudFormation, publish the records and repeat from `deploy`.
 
 The way back is the previous word, step by step; from step 6 on, put the start URL back first. To go from `prepare` to
 `none`, first ask `nubesegura-aws-dns` to remove the aliases, and keep the validation CNAMEs until the certificates are
