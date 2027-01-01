@@ -1,0 +1,126 @@
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/api_client.dart';
+import '../api/models.dart';
+import '../app/app_theme.dart';
+import '../l10n/app_localizations.dart';
+import 'message_view.dart';
+
+String formatDay(DateTime time) => DateFormat('d MMM y').format(time.toUtc());
+
+String formatTime(DateTime time) =>
+    '${DateFormat('d MMM y HH:mm').format(time.toUtc())} UTC';
+
+String whyNotText(AppLocalizations l10n, WhyNot why) => switch (why) {
+  WhyNot.rotates => l10n.whyRotates,
+  WhyNot.managed => l10n.whyManaged,
+  WhyNot.replica => l10n.whyReplica,
+};
+
+/// Why an attempt did not change the secret; null for a code without a text.
+String? causeText(AppLocalizations l10n, String? cause) => switch (cause) {
+  'not_allowed' => l10n.causeNotAllowed,
+  'access_not_verified' => l10n.accessNotVerifiedMessage,
+  'bad_request' => l10n.causeBadRequest,
+  'altered' => l10n.causeAltered,
+  'key_changed' => l10n.causeKeyChanged,
+  'secret_not_available' => l10n.secretNotAvailable,
+  'not_changeable' => l10n.causeNotChangeable,
+  'changed_meanwhile' => l10n.causeChangedMeanwhile,
+  'key_not_found' => l10n.causeKeyNotFound,
+  'key_not_text' => l10n.causeKeyNotText,
+  'not_json_object' => l10n.causeNotJsonObject,
+  'invalid_json' => l10n.causeInvalidJson,
+  'reason_invalid' => l10n.enterReason,
+  'empty_value' => l10n.causeEmptyValue,
+  'too_large' => l10n.valueTooLarge,
+  'repeated_id' => l10n.causeRepeatedId,
+  'account_not_available' => l10n.accountNotAvailable,
+  'encryption_key_denied' => l10n.causeEncryptionKeyDenied,
+  'aws_error' => l10n.causeAwsError,
+  'no_time' => l10n.causeNoTime,
+  'internal_error' => l10n.unexpectedError,
+  'not_recorded' => l10n.causeNotRecorded,
+  'too_many_requests' => l10n.tooManyRequests,
+  _ => null,
+};
+
+/// A request that failed, with the way to try it again.
+class FailureView extends StatelessWidget {
+  const FailureView({super.key, required this.failure, required this.onRetry});
+
+  final ApiFailure failure;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String? reference = failure.reference;
+    final String message = switch (failure.kind) {
+      ApiFailureKind.forbidden => l10n.noGroupMessage,
+      ApiFailureKind.tooManyRequests => l10n.tooManyRequests,
+      ApiFailureKind.accessNotVerified => l10n.accessNotVerifiedMessage,
+      ApiFailureKind.accountNotAvailable => l10n.accountNotAvailable,
+      ApiFailureKind.secretNotAvailable => l10n.secretNotAvailable,
+      ApiFailureKind.unexpected when reference != null =>
+        l10n.unexpectedErrorReference(reference),
+      ApiFailureKind.unexpected => l10n.unexpectedError,
+    };
+    final bool again =
+        failure.kind != ApiFailureKind.forbidden &&
+        failure.kind != ApiFailureKind.secretNotAvailable;
+    return MessageView(
+      icon: Icons.error_outline,
+      message: message,
+      primary: again ? MessageAction(l10n.tryAgain, onRetry) : null,
+    );
+  }
+}
+
+/// A line with an icon, for what must not rely on color alone.
+class MarkLine extends StatelessWidget {
+  const MarkLine(this.text, {super.key, required this.icon, this.color});
+
+  /// A warning in its color.
+  static Widget warning(BuildContext context, String text) => MarkLine(
+    text,
+    icon: Icons.warning_amber,
+    color: Theme.of(context).extension<StatusColors>()!.warning,
+  );
+
+  final String text;
+  final IconData icon;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: <Widget>[
+        Icon(icon, color: color),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Text(text, style: TextStyle(color: color)),
+        ),
+      ],
+    );
+  }
+}
+
+/// The environment of an account, with its name when [name] is given.
+Widget environmentMark(
+  BuildContext context,
+  Environment environment, {
+  String? name,
+}) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  final String word = switch (environment) {
+    Environment.development => l10n.development,
+    Environment.production => l10n.production,
+    Environment.practice => l10n.practice,
+  };
+  final String text = name == null ? word : '$name - $word';
+  return environment == Environment.development
+      ? MarkLine(text, icon: Icons.code)
+      : MarkLine.warning(context, text);
+}

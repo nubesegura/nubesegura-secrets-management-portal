@@ -15,16 +15,24 @@ void main() {
   test('the app client opens the portal', () async {
     expect((await load(config('', ''))).isClosed, isTrue);
 
-    final AppConfig open = await load(config('login.example', 'example-id'));
+    final AppConfig open = await load(
+      config('demo.auth.us-east-2.amazoncognito.com', 'example-id'),
+    );
     expect(open.isClosed, isFalse);
-    expect(open.loginBase, Uri.parse('https://login.example'));
+    expect(
+      open.loginBase,
+      Uri.parse('https://demo.auth.us-east-2.amazoncognito.com'),
+    );
   });
 
   test('a configuration that cannot be used is refused', () async {
     for (final Future<AppConfig> answer in <Future<AppConfig>>[
       load(config('login.example', ''), 404),
       load('{}'),
-      load(config('http://login.example', 'example-id')),
+      load(
+        config('http://demo.auth.us-east-2.amazoncognito.com', 'example-id'),
+      ),
+      load(config('login.example', 'example-id')),
     ]) {
       await expectLater(answer, throwsFormatException);
     }

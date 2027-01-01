@@ -4,7 +4,6 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:secrets_portal/app/app.dart';
-import 'package:secrets_portal/config/app_config.dart';
 
 void main() {
   const Map<String, Size> devices = <String, Size>{
@@ -19,13 +18,7 @@ void main() {
         tester.view.physicalSize = device.value;
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
-        await tester.pumpWidget(
-          PortalApp(
-            config: const AppConfig.closed(),
-            onRetry: () {},
-            themeMode: mode,
-          ),
-        );
+        await tester.pumpWidget(PlainApp.closed(themeMode: mode));
         await tester.pumpAndSettle();
 
         await expectLater(

@@ -30,7 +30,8 @@ class AppConfig {
       final Uri base = Uri.parse(
         domain.contains('://') ? domain : 'https://$domain',
       );
-      if (base.scheme == 'https' && base.host.isNotEmpty) {
+      // The login is always on the domain of Cognito.
+      if (base.scheme == 'https' && base.host.endsWith('.amazoncognito.com')) {
         return AppConfig(
           loginBase: Uri(scheme: 'https', host: base.host),
           clientId: clientId,
