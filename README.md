@@ -11,6 +11,7 @@ the server.
 | Document | Content |
 |---|---|
 | [Architecture](docs/architecture.md) | Flow, decisions and resource inventory |
+| [Runbook](docs/runbook.md) | Deployment, manual steps and recovery |
 | [API](docs/openapi.yaml) | The routes, their answers and errors (OpenAPI) |
 
 ## Stack

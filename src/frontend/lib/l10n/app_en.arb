@@ -1,0 +1,195 @@
+{
+  "@@locale": "en",
+  "appTitle": "Secrets portal",
+  "navSecrets": "Secrets",
+  "navHistory": "History",
+  "account": "Account",
+  "signOut": "Sign out",
+  "signIn": "Sign in",
+  "loading": "Loading",
+  "closedMessage": "The portal is not open yet.",
+  "signedOutMessage": "You are signed out.",
+  "sessionEndedMessage": "Your session ended. Sign in to continue.",
+  "loginFailedMessage": "Login failed. Try again.",
+  "noGroupMessage": "Your user has no access to this portal. Contact SecOps.",
+  "accessNotVerifiedMessage": "Your access could not be verified.",
+  "tooManyRequests": "Too many requests. Try again in a moment.",
+  "unexpectedError": "Something went wrong.",
+  "unexpectedErrorReference": "Something went wrong. Reference: {reference}",
+  "@unexpectedErrorReference": {
+    "placeholders": {
+      "reference": {
+        "type": "String"
+      }
+    }
+  },
+  "tryAgain": "Try again",
+  "practiceStrip": "Practice secrets. No real account is connected.",
+  "development": "Development",
+  "production": "Production",
+  "practice": "Practice",
+  "accountLabel": "Account",
+  "chooseAccount": "Choose an account",
+  "searchByName": "Search by name",
+  "columnName": "Name",
+  "columnDescription": "Description",
+  "columnLastChange": "Last change",
+  "lastChange": "Last change {date}",
+  "@lastChange": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "noSecrets": "This account has no enabled secrets. The team that owns a secret enables it with a tag.",
+  "noMatches": "No secrets match your search.",
+  "partialList": "The list is partial. Not all the secrets of this account are shown.",
+  "accountNotAvailable": "This account is not available now.",
+  "whyRotates": "Rotates automatically: not changeable here",
+  "whyManaged": "Managed by another AWS service: not changeable here",
+  "whyReplica": "Copy of another Region: not changeable here",
+  "secretNotAvailable": "This secret is not available in the portal.",
+  "currentValueHidden": "The current value is never shown.",
+  "whatToChange": "What do you want to change?",
+  "wayText": "Plain text",
+  "wayJson": "Whole JSON",
+  "wayKey": "One key",
+  "keyName": "Key name",
+  "newValue": "New value",
+  "reason": "Reason",
+  "reasonHelp": "Visible in the history. Do not write the value here.",
+  "showValue": "Show what I write",
+  "hideValue": "Hide what I write",
+  "cancel": "Cancel",
+  "reviewChange": "Review change",
+  "enterKeyName": "Write the name of the key.",
+  "enterValue": "Write the new value.",
+  "brokenText": "This text has a broken character. Write it again.",
+  "enterReason": "Write a reason of 10 to 500 characters.",
+  "valueTooLarge": "Value too large",
+  "jsonNotValid": "The JSON is not valid: line {line}, column {column}.",
+  "@jsonNotValid": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      },
+      "column": {
+        "type": "int"
+      }
+    }
+  },
+  "jsonNotObject": "The JSON must be an object.",
+  "cannotEncrypt": "This browser cannot encrypt the value. Nothing was sent.",
+  "reviewTitle": "Change this secret?",
+  "reviewSecret": "Secret",
+  "reviewWay": "Change",
+  "oneKeyOf": "One key: {name}",
+  "@oneKeyOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "noSecondApproval": "There is no second approval.",
+  "back": "Back",
+  "changeSecret": "Change secret",
+  "sending": "Sending",
+  "leaveTitle": "Leave without changing the secret?",
+  "stay": "Stay",
+  "leave": "Leave",
+  "resultTitle": "Result",
+  "secretChanged": "Secret changed",
+  "secretNotChanged": "The secret did not change.",
+  "resultUnknown": "We could not confirm whether the secret changed. Check it before you try again.",
+  "useNewValue": "Applications use the new value when they read the secret again.",
+  "noticeNotSent": "The email for this attempt was not sent",
+  "viewInHistory": "View in history",
+  "backToSecrets": "Back to secrets",
+  "causeNotAllowed": "Your user cannot change secrets.",
+  "causeBadRequest": "The request was not accepted.",
+  "causeAltered": "The request arrived altered.",
+  "causeKeyChanged": "The encryption key of the portal changed. Open the secret again.",
+  "causeNotChangeable": "This secret cannot be changed here.",
+  "causeChangedMeanwhile": "This secret changed after you opened it. Open it again.",
+  "causeKeyNotFound": "That key does not exist in this secret. Nothing changed.",
+  "causeKeyNotText": "The value of that key is not text.",
+  "causeNotJsonObject": "The secret is not a JSON object.",
+  "causeInvalidJson": "The JSON is not valid.",
+  "causeEmptyValue": "The new value is empty.",
+  "causeRepeatedId": "This request was already used. Open the secret again.",
+  "causeEncryptionKeyDenied": "The encryption key of this secret does not allow the portal.",
+  "causeAwsError": "AWS did not accept the change.",
+  "causeNoTime": "There was not enough time to write it.",
+  "causeNotRecorded": "The attempt could not be recorded, so nothing changed.",
+  "filters": "Filters",
+  "filtersActive": "Filters ({count})",
+  "@filtersActive": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dates": "Dates",
+  "dateRange": "{from} to {to}",
+  "@dateRange": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "allValues": "All",
+  "secretFilter": "Secret",
+  "personFilter": "Person",
+  "resultFilter": "Result",
+  "clear": "Clear",
+  "done": "Done",
+  "resultChangedWord": "Changed",
+  "resultFailedWord": "Failed",
+  "resultRejectedWord": "Rejected",
+  "resultUnknownWord": "Unknown",
+  "columnWhen": "When",
+  "loadOlder": "Load older records",
+  "searchedBack": "Searched back to {date}. There may be older records.",
+  "@searchedBack": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "historyEmpty": "There are no changes yet",
+  "historyNoMatches": "No records match. Clear the filters.",
+  "historyNotAvailable": "The history cannot be read now.",
+  "recordTitle": "Record",
+  "close": "Close",
+  "recordPerson": "Person",
+  "recordNumber": "Record number",
+  "notRead": "Not read",
+  "noticeSent": "Notice sent",
+  "noticeNotConfirmed": "The email notice is not confirmed",
+  "recordNotAllowed": "The user could not change secrets.",
+  "recordAccessNotVerified": "The access of the user could not be verified.",
+  "recordKeyChanged": "The encryption key of the portal had changed.",
+  "recordChangedMeanwhile": "The secret changed after the person opened it.",
+  "recordRepeatedId": "The request had already been used.",
+  "causeNotConfirmed": "The write could not be confirmed.",
+  "causeInProgress": "The attempt was still running.",
+  "causeResultNotRecorded": "The result could not be recorded.",
+  "causeOther": "Other cause: {code}",
+  "@causeOther": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "recordKeyNotFound": "That key does not exist in this secret.",
+  "changeMayBeApplied": "The last change may or may not have been applied. Check the history before you try again."
+}

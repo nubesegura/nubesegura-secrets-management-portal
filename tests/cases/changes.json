@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases of the change rules, read by the backend and by the site. Every name and value is fake. `code` is a cause of docs/openapi.yaml, or null when accepted. `context` is the exact text that travels. A value written as an object is prefix + repeat (count times) + suffix; its size is counted in UTF-8 bytes. `result` is compared after removing the white space outside strings. `line` and `column` start at 1.",
+  "about": "Shared cases of the change rules, read by the backend and by the site. Every name and value is fake. `code` is a cause of docs/openapi.yaml, or null when accepted. `context` is the exact text that travels. `sub` is the subject of the token, given only when it is not the `user`. A value written as an object is prefix + repeat (count times) + suffix; its size is counted in UTF-8 bytes. `result` is compared after removing the white space outside strings. `line` and `column` start at 1.",
   "contexts": [
     {
       "name": "one key",
@@ -115,6 +115,12 @@
       "name": "secret that is not text",
       "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":1,\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
       "code": "bad_request"
+    },
+    {
+      "name": "user that is not the sub of the token",
+      "sub": "00000000-0000-4000-8000-000000000008",
+      "context": "{\"v\":1,\"change_id\":\"00000000-0000-4000-8000-000000000001\",\"user\":\"00000000-0000-4000-8000-000000000009\",\"account\":\"develop\",\"secret\":\"demo/app/database-AbCdEf\",\"way\":\"key\",\"key_name\":\"password\",\"expected_version\":\"00000000-0000-4000-8000-000000000002\",\"reason\":\"Monthly change of the demo password\",\"key_id\":\"00000000-0000-4000-8000-000000000003\"}",
+      "code": "altered"
     }
   ],
   "whole_json": [

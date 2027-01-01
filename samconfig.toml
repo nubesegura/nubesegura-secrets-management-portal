@@ -1,0 +1,34 @@
+# No bucket, account ID or secret here. The workflows do not run "sam deploy": scripts/changesets.sh creates change
+# sets and takes from the deploy sections the stack names, the S3 prefix, the capabilities and the tags.
+version = 0.1
+
+[app.build.parameters]
+template_file = "templates/app.yaml"
+build_dir = ".aws-sam/build-app"
+
+[app.validate.parameters]
+template_file = "templates/app.yaml"
+region = "us-east-2"
+lint = true
+
+[app.deploy.parameters]
+stack_name = "stk-useast2-secretsportal-app-org"
+region = "us-east-2"
+capabilities = "CAPABILITY_NAMED_IAM"
+s3_prefix = "nubesegura-secrets-management-portal/app"
+tags = "team-owner=nube-segura project-name=nubesegura-secrets-management-portal app-name=secrets-management-portal repo-name=nubesegura-secrets-management-portal env-type=org"
+
+[edge.build.parameters]
+template_file = "templates/edge.yaml"
+build_dir = ".aws-sam/build-edge"
+
+[edge.validate.parameters]
+template_file = "templates/edge.yaml"
+region = "us-east-1"
+lint = true
+
+[edge.deploy.parameters]
+stack_name = "stk-useast1-secretsportal-edge-org"
+region = "us-east-1"
+s3_prefix = "nubesegura-secrets-management-portal/edge"
+tags = "team-owner=nube-segura project-name=nubesegura-secrets-management-portal app-name=secrets-management-portal repo-name=nubesegura-secrets-management-portal env-type=org"

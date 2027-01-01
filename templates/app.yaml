@@ -1,0 +1,1659 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  Secrets Management Portal, application stack (us-east-2): site, login, API, functions, encryption key, records,
+  topics, alarms and budget. Public switches: LoginEnabled and Targets decide what is connected, AddressStage the
+  address.
+
+Parameters:
+  LoginEnabled:
+    Type: String
+    Description: Public switch. With false there is no login and every route of the API answers 401.
+    AllowedValues: ["false", "true"]
+  Targets:
+    Type: String
+    Description: Public switch. Accounts that the portal is connected to.
+    AllowedValues: [none, practice, develop, develop-and-production]
+  SiteDomainName:
+    Type: String
+    Description: Own name of the portal. Changing it replaces the certificate.
+    AllowedPattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,}$"
+  AddressStage:
+    Type: String
+    Description: >-
+      Public switch. none: only the address of AWS. prepare: certificate and API name. both: the two addresses of the
+      site work. own: only the own address. Never skip a step, in either direction.
+    AllowedValues: [none, prepare, both, own]
+  SiteCertificateArn:
+    Type: String
+    Description: Certificate of the own address, output of the edge stack. Required with both and own.
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:acm:us-east-1:[0-9]{12}:certificate/[A-Za-z0-9-]+$"
+  LoginDomainPrefix:
+    Type: String
+    Description: Prefix of the Cognito login domain, unique in the Region. Changing it replaces the domain.
+    AllowedPattern: "^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$"
+  BlockedCountries:
+    Type: CommaDelimitedList
+    Description: ISO 3166-1 codes of the countries that CloudFront blocks
+  AlertEmail:
+    Type: String
+    Description: Address that receives the notice of each attempt, the alarms and the budget notices
+    NoEcho: true
+    AllowedPattern: "^[^@ ]+@[^@ ]+[.][^@ ]+$"
+  IdentityStoreId:
+    Type: String
+    Description: ID of the identity store of the organization
+    NoEcho: true
+    AllowedPattern: "^d-[0-9a-f]{10}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+  InstanceKeyArn:
+    Type: String
+    Description: ARN of the KMS key of the Identity Center instance, in the management account
+    NoEcho: true
+    AllowedPattern: "^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+$"
+  GroupIds:
+    Type: String
+    Description: JSON object that maps the groups SecOps and Auditor to their IDs
+    NoEcho: true
+    AllowedPattern: '^[{].+[}]$'
+  SamlMetadataUrl:
+    Type: String
+    Description: Metadata address of the SAML application in IAM Identity Center. Required with the login.
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^$|^https://.+$"
+  DevelopAccountId:
+    Type: String
+    Description: Develop account. Required when Targets includes it.
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^$|^[0-9]{12}$"
+  OrganizationId:
+    Type: String
+    Description: ID of the organization, for the trust of the practice role. Required with Targets practice.
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^$|^o-[a-z0-9]{10,32}$"
+  ProductionAccountId:
+    Type: String
+    Description: Production account. Required when Targets includes it.
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^$|^[0-9]{12}$"
+
+# A switch that is on without its value stops the change set.
+Rules:
+  OnlyUsEast2:
+    Assertions:
+      - Assert: !Equals [!Ref "AWS::Region", us-east-2]
+        AssertDescription: The names and the Identity Center permissions of this stack are for us-east-2.
+  LoginValues:
+    RuleCondition: !Equals [!Ref LoginEnabled, "true"]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref SamlMetadataUrl, ""]]
+        AssertDescription: SamlMetadataUrl is required with LoginEnabled true.
+  PracticeValues:
+    RuleCondition: !Equals [!Ref Targets, practice]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref OrganizationId, ""]]
+        AssertDescription: OrganizationId is required with Targets practice.
+  DevelopValues:
+    RuleCondition: !Or [!Equals [!Ref Targets, develop], !Equals [!Ref Targets, develop-and-production]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DevelopAccountId, ""]]
+        AssertDescription: DevelopAccountId is required when Targets includes Develop.
+  ProductionValues:
+    RuleCondition: !Equals [!Ref Targets, develop-and-production]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref ProductionAccountId, ""]]
+        AssertDescription: ProductionAccountId is required when Targets includes Production.
+  OwnAddressValues:
+    RuleCondition: !Or [!Equals [!Ref AddressStage, both], !Equals [!Ref AddressStage, own]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref SiteCertificateArn, ""]]
+        AssertDescription: SiteCertificateArn is required with AddressStage both or own.
+
+# What each switch creates and connects.
+Conditions:
+  LoginOn: !Equals [!Ref LoginEnabled, "true"]
+  ConnectsPractice: !Equals [!Ref Targets, practice]
+  ConnectsDevelop: !Or [!Equals [!Ref Targets, develop], !Equals [!Ref Targets, develop-and-production]]
+  ConnectsProduction: !Equals [!Ref Targets, develop-and-production]
+  HasApiName: !Not [!Equals [!Ref AddressStage, none]]
+  UsesOwnName: !Or [!Equals [!Ref AddressStage, both], !Equals [!Ref AddressStage, own]]
+  IsOwn: !Equals [!Ref AddressStage, own]
+  # The rules already require it with both and own: the distribution that names it needs one.
+  HasOwnCertificate: !And [!Condition UsesOwnName, !Not [!Equals [!Ref SiteCertificateArn, ""]]]
+
+# What the functions and the site are told for each value of Targets. None of it is private.
+Mappings:
+  TargetsMap:
+    none: {Mode: none, Slugs: ""}
+    practice: {Mode: practice, Slugs: practice}
+    develop: {Mode: accounts, Slugs: develop}
+    develop-and-production: {Mode: accounts, Slugs: "develop,production"}
+
+Resources:
+  # ---------------------------------------------------------------- Site
+  # The bucket holds only the public files of the web build.
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub bckt-useast2-secretsportal-site-${AWS::AccountId}-org
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-noncurrent-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowDistribution
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub ${SiteBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}
+          # A changed site could capture a value before it is encrypted: only these three write it.
+          - Sid: DenyWritesExceptDeploymentAndAdministrators
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - s3:PutObject
+              - s3:DeleteObject
+              - s3:DeleteObjectVersion
+              - s3:ReplicateObject
+              - s3:ReplicateDelete
+            Resource: !Sub ${SiteBucket.Arn}/*
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-githubdeploy-org
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-breakglass-org
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt SiteBucket.Arn
+              - !Sub ${SiteBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  SiteOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: oac-useast2-secretsportal-site-org
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  ResponseHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: rhp-useast2-secretsportal-org
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            Override: true
+            # The browser calls the token endpoint of the login domain.
+            ContentSecurityPolicy: !Sub >-
+              default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline';
+              img-src 'self'; font-src 'self';
+              connect-src 'self' https://${LoginDomainPrefix}.auth.${AWS::Region}.amazoncognito.com;
+              object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+          StrictTransportSecurity:
+            AccessControlMaxAgeSec: 31536000
+            IncludeSubdomains: true
+            Override: true
+          ContentTypeOptions:
+            Override: true
+          FrameOptions:
+            FrameOption: DENY
+            Override: true
+          ReferrerPolicy:
+            ReferrerPolicy: no-referrer
+            Override: true
+        CustomHeadersConfig:
+          Items:
+            # Flutter file names carry no hash: the browser revalidates. The no-store of the API is kept.
+            - Header: Cache-Control
+              Value: no-cache
+              Override: false
+
+  # Viewer request of /api/*: the five routes, their methods and the size of the one body. The functions check again.
+  ApiGuardFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: cff-useast2-secretsportal-guard-org
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Routes, methods and declared size of the requests to the API
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        var ROUTES = {
+            '/api/session': 'GET',
+            '/api/secrets': 'GET',
+            '/api/secret': 'GET',
+            '/api/history': 'GET',
+            '/api/changes': 'POST'
+        };
+
+        function handler(event) {
+            var request = event.request;
+            if (!Object.prototype.hasOwnProperty.call(ROUTES, request.uri)) {
+                return refuse(404, 'Not Found');
+            }
+            if (request.method !== ROUTES[request.uri]) {
+                return refuse(405, 'Method Not Allowed');
+            }
+            if (request.method === 'POST') {
+                var length = request.headers['content-length'];
+                if (request.headers['transfer-encoding'] || !length || length.multiValue
+                        || !/^[0-9]+$/.test(length.value) || Number(length.value) < 1) {
+                    return refuse(411, 'Length Required');
+                }
+                if (Number(length.value) > 100000) {
+                    return refuse(413, 'Content Too Large');
+                }
+            }
+            return request;
+        }
+
+        function refuse(statusCode, statusDescription) {
+            return { statusCode: statusCode, statusDescription: statusDescription };
+        }
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  # No custom error responses: they would replace the 403 of the API. The own
+  # address comes later. The access log is delivered by the edge stack.
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: !Ref "AWS::StackName"
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        DefaultRootObject: index.html
+        Aliases: !If [HasOwnCertificate, [!Ref SiteDomainName], !Ref "AWS::NoValue"]
+        ViewerCertificate: !If
+          - HasOwnCertificate
+          - AcmCertificateArn: !Ref SiteCertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
+        Restrictions:
+          GeoRestriction:
+            RestrictionType: blacklist
+            Locations: !Ref BlockedCountries
+        Origins:
+          - Id: site
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt SiteOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+          - Id: api
+            DomainName: !If
+              - UsesOwnName
+              - !Ref ApiDomain
+              - !Sub ${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              HTTPSPort: 443
+              OriginSSLProtocols: [TLSv1.2]
+        DefaultCacheBehavior:
+          TargetOriginId: site
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          # Managed policy CachingOptimized
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          ResponseHeadersPolicyId: !Ref ResponseHeadersPolicy
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            # The only set of CloudFront with POST. The guard lets one POST through.
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !GetAtt ApiGuardFunction.FunctionMetadata.FunctionARN
+            Compress: false
+            # Managed policy CachingDisabled
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            # Managed policy AllViewerExceptHostHeader: Authorization reaches the API
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            ResponseHeadersPolicyId: !Ref ResponseHeadersPolicy
+      Tags:
+        - {Key: Name, Value: cfd-useast2-secretsportal-org}
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  # ---------------------------------------------------------------- Login
+  # The pool keeps the identity of each user in the records: it is retained.
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: cgnp-useast2-secretsportal-org
+      UserPoolTier: LITE
+      # Cannot change after the pool exists.
+      UsernameConfiguration:
+        CaseSensitive: true
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: admin_only
+            Priority: 1
+      MfaConfiguration: "OFF"
+      DeletionProtection: ACTIVE
+      UserPoolTags:
+        team-owner: nube-segura
+        project-name: nubesegura-secrets-management-portal
+        app-name: secrets-management-portal
+        repo-name: nubesegura-secrets-management-portal
+        env-type: org
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref UserPool
+      Domain: !Ref LoginDomainPrefix
+      ManagedLoginVersion: 1
+
+  IdentityProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: LoginOn
+    Properties:
+      UserPoolId: !Ref UserPool
+      # The backend and the site expect exactly this name. No attribute is mapped.
+      ProviderName: IdentityCenter
+      ProviderType: SAML
+      ProviderDetails:
+        MetadataURL: !Ref SamlMetadataUrl
+        IDPSignout: "false"
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: LoginOn
+    Properties:
+      ClientName: cgnc-useast2-secretsportal-org
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid]
+      SupportedIdentityProviders:
+        - !Ref IdentityProvider
+      # The site sends exactly these two addresses.
+      CallbackURLs: !If
+        - IsOwn
+        - - !Sub https://${SiteDomainName}/
+        - !If
+          - HasApiName
+          - - !Sub https://${Distribution.DomainName}/
+            - !Sub https://${SiteDomainName}/
+          - - !Sub https://${Distribution.DomainName}/
+      LogoutURLs: !If
+        - IsOwn
+        - - !Sub https://${SiteDomainName}/?signed-out
+        - !If
+          - HasApiName
+          - - !Sub https://${Distribution.DomainName}/?signed-out
+            - !Sub https://${SiteDomainName}/?signed-out
+          - - !Sub https://${Distribution.DomainName}/?signed-out
+      # Without a list, password (SRP) and custom flows are on.
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      IdTokenValidity: 5
+      AccessTokenValidity: 5
+      RefreshTokenValidity: 60
+      TokenValidityUnits:
+        IdToken: minutes
+        AccessToken: minutes
+        RefreshToken: minutes
+
+  # ---------------------------------------------------------------- API
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: apig-useast2-secretsportal-org
+      ProtocolType: HTTP
+      # The origin of CloudFront until the own address exists.
+      DisableExecuteApiEndpoint: !If [IsOwn, true, false]
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-secrets-management-portal
+        app-name: secrets-management-portal
+        repo-name: nubesegura-secrets-management-portal
+        env-type: org
+
+  # Closed portal (LoginEnabled false): no app client exists, so no token has the audience and every route answers 401.
+  Authorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref Api
+      Name: apiga-useast2-secretsportal-org
+      AuthorizerType: JWT
+      IdentitySource: [$request.header.Authorization]
+      JwtConfiguration:
+        Audience:
+          - !If [LoginOn, !Ref UserPoolClient, no-login-client]
+        Issuer: !GetAtt UserPool.ProviderURL
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/apigateway/apig-useast2-secretsportal-org
+      RetentionInDays: 90
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  ApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: ChangesRoute
+    Properties:
+      ApiId: !Ref Api
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 5
+        ThrottlingBurstLimit: 5
+      RouteSettings:
+        POST /api/changes:
+          ThrottlingRateLimit: 1
+          ThrottlingBurstLimit: 2
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiLogGroup.Arn
+        # No query, body, headers or claims.
+        Format: >-
+          {"requestId":"$context.requestId","time":"$context.requestTime","route":"$context.routeKey",
+          "status":"$context.status","latency":"$context.responseLatency"}
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-secrets-management-portal
+        app-name: secrets-management-portal
+        repo-name: nubesegura-secrets-management-portal
+        env-type: org
+
+  # After the policy: the function is ready for the API before the integration points to it.
+  # The own name of the API, the origin of CloudFront with both and own.
+  ApiCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Condition: HasApiName
+    Properties:
+      DomainName: !Sub api.${SiteDomainName}
+      ValidationMethod: DNS
+      KeyAlgorithm: RSA_2048
+      Tags:
+        - {Key: Name, Value: acm-useast2-secretsportal-api-org}
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  ApiDomain:
+    Type: AWS::ApiGatewayV2::DomainName
+    Condition: HasApiName
+    Properties:
+      DomainName: !Sub api.${SiteDomainName}
+      DomainNameConfigurations:
+        - CertificateArn: !Ref ApiCertificate
+          EndpointType: REGIONAL
+          IpAddressType: ipv4
+          SecurityPolicy: TLS_1_2
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-secrets-management-portal
+        app-name: secrets-management-portal
+        repo-name: nubesegura-secrets-management-portal
+        env-type: org
+
+  # Without a mapping key: the paths do not change.
+  ApiDomainMapping:
+    Type: AWS::ApiGatewayV2::ApiMapping
+    Condition: HasApiName
+    Properties:
+      ApiId: !Ref Api
+      DomainName: !Ref ApiDomain
+      Stage: !Ref ApiStage
+
+  ChangeIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    DependsOn: ChangeResourcePolicy
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ChangeFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  SecretsRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /api/secrets
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Authorizer
+      Target: !Sub integrations/${ChangeIntegration}
+
+  SecretRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /api/secret
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Authorizer
+      Target: !Sub integrations/${ChangeIntegration}
+
+  ChangesRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: POST /api/changes
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Authorizer
+      Target: !Sub integrations/${ChangeIntegration}
+
+  # The whole policy of the function: its routes invoke it and every other invocation is denied, also with a
+  # qualifier. No AWS::Lambda::Permission for it: both types write the same policy. The deny of lambda:InvokeFunction
+  # also covers the deprecated InvokeAsync operation, which that action authorizes.
+  ChangeResourcePolicy:
+    Type: AWS::Lambda::ResourcePolicy
+    Properties:
+      ResourceArn: !GetAtt ChangeFunction.Arn
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowApiRoutes
+            Effect: Allow
+            Principal:
+              Service: apigateway.amazonaws.com
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt ChangeFunction.Arn
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref "AWS::AccountId"
+              ArnLike:
+                aws:SourceArn:
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/secrets
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/secret
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/POST/api/changes
+          - Sid: DenyOtherInvocation
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - lambda:InvokeFunction
+              - lambda:InvokeFunctionUrl
+            Resource:
+              - !GetAtt ChangeFunction.Arn
+              - !Sub ${ChangeFunction.Arn}:*
+            Condition:
+              ArnNotLike:
+                aws:SourceArn:
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/secrets
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/secret
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/POST/api/changes
+
+  # After the policy: the function is ready for the API before the integration points to it.
+  HistoryIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    DependsOn: HistoryResourcePolicy
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt HistoryFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  SessionRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /api/session
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Authorizer
+      Target: !Sub integrations/${HistoryIntegration}
+
+  HistoryRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /api/history
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Authorizer
+      Target: !Sub integrations/${HistoryIntegration}
+
+  # The whole policy of the function: its routes invoke it and every other invocation is denied, also with a
+  # qualifier. No AWS::Lambda::Permission for it: both types write the same policy. The deny of lambda:InvokeFunction
+  # also covers the deprecated InvokeAsync operation, which that action authorizes.
+  HistoryResourcePolicy:
+    Type: AWS::Lambda::ResourcePolicy
+    Properties:
+      ResourceArn: !GetAtt HistoryFunction.Arn
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowApiRoutes
+            Effect: Allow
+            Principal:
+              Service: apigateway.amazonaws.com
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt HistoryFunction.Arn
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref "AWS::AccountId"
+              ArnLike:
+                aws:SourceArn:
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/session
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/history
+          - Sid: DenyOtherInvocation
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - lambda:InvokeFunction
+              - lambda:InvokeFunctionUrl
+            Resource:
+              - !GetAtt HistoryFunction.Arn
+              - !Sub ${HistoryFunction.Arn}:*
+            Condition:
+              ArnNotLike:
+                aws:SourceArn:
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/session
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/history
+
+  # ---------------------------------------------------------------- Functions: one role and log group each
+  # Never rename or recreate the change role: the roles of the target accounts will trust its internal ID.
+  ChangeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/fnc-useast2-secretsportal-change-org
+      RetentionInDays: 90
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  ChangeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: iamr-useast2-secretsportal-change-org
+      Description: Execution role of the change function
+      MaxSessionDuration: 3600
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iamp-useast2-baseline-infraboundary-org
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: iamp-useast2-secretsportal-change-org
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # The store ARN carries the management account, taken from the instance key ARN. Users, groups and
+              # memberships have no account in their ARN, and any user can sign in: their wildcard is unavoidable.
+              - Sid: GroupLookup
+                Effect: Allow
+                Action:
+                  - identitystore:GetUserId
+                  - identitystore:DescribeUser
+                  - identitystore:IsMemberInGroups
+                Resource:
+                  - !Sub
+                    - arn:${AWS::Partition}:identitystore::${ManagementAccount}:identitystore/${IdentityStoreId}
+                    - ManagementAccount: !Select [4, !Split [":", !Ref InstanceKeyArn]]
+                  - !Sub arn:${AWS::Partition}:identitystore:::user/*
+                  - !Sub arn:${AWS::Partition}:identitystore:::group/*
+                  - !Sub arn:${AWS::Partition}:identitystore:::membership/*
+              - Sid: InstanceKey
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Ref InstanceKeyArn
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub identitystore.${AWS::Region}.amazonaws.com
+              - Sid: OneRecordOfAChange
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt RecordsTable.Arn
+              - Sid: NoticeOfAttempts
+                Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref AttemptsTopic
+              # By its ARN text: the practice role trusts this role, which has to exist first.
+              - !If
+                - ConnectsPractice
+                - Sid: EnterThePracticeRole
+                  Effect: Allow
+                  Action:
+                    - sts:AssumeRole
+                    - sts:SetSourceIdentity
+                  Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-practice-org
+                - !Ref "AWS::NoValue"
+              # One role in each connected account, built by the accounts baseline.
+              - !If
+                - ConnectsDevelop
+                - Sid: EnterTheDevelopRole
+                  Effect: Allow
+                  Action:
+                    - sts:AssumeRole
+                    - sts:SetSourceIdentity
+                  Resource: !Sub arn:${AWS::Partition}:iam::${DevelopAccountId}:role/iamr-useast2-accounts-secretswriter-org
+                - !Ref "AWS::NoValue"
+              - !If
+                - ConnectsProduction
+                - Sid: EnterTheProductionRole
+                  Effect: Allow
+                  Action:
+                    - sts:AssumeRole
+                    - sts:SetSourceIdentity
+                  Resource: !Sub arn:${AWS::Partition}:iam::${ProductionAccountId}:role/iamr-useast2-accounts-secretswriter-org
+                - !Ref "AWS::NoValue"
+              - Sid: OwnLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt ChangeLogGroup.Arn
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  ChangeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: fnc-useast2-secretsportal-change-org
+      Description: Serves the secrets and the changes
+      CodeUri: ../src/backend/
+      Handler: services.change.handler.lambda_handler
+      Runtime: python3.14
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 28
+      Role: !GetAtt ChangeRole.Arn
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref ChangeLogGroup
+      Environment:
+        Variables:
+          IDENTITY_STORE_ID: !Ref IdentityStoreId
+          GROUP_IDS: !Ref GroupIds
+          MODE: !FindInMap [TargetsMap, !Ref Targets, Mode]
+          ACCOUNT_SLUGS: !FindInMap [TargetsMap, !Ref Targets, Slugs]
+          RECORDS_TABLE: !Ref RecordsTable
+          KEY_ID: !Ref PortalKeyAlias
+          ATTEMPTS_TOPIC_ARN: !Ref AttemptsTopic
+          DEVELOP_ACCOUNT_ID: !If [ConnectsDevelop, !Ref DevelopAccountId, !Ref "AWS::NoValue"]
+          PRODUCTION_ACCOUNT_ID: !If [ConnectsProduction, !Ref ProductionAccountId, !Ref "AWS::NoValue"]
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-secrets-management-portal
+        app-name: secrets-management-portal
+        repo-name: nubesegura-secrets-management-portal
+        env-type: org
+
+  HistoryLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/fnc-useast2-secretsportal-history-org
+      RetentionInDays: 90
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  HistoryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: iamr-useast2-secretsportal-history-org
+      Description: Execution role of the history function
+      MaxSessionDuration: 3600
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iamp-useast2-baseline-infraboundary-org
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: iamp-useast2-secretsportal-history-org
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # The store ARN carries the management account, taken from the instance key ARN. Users, groups and
+              # memberships have no account in their ARN, and any user can sign in: their wildcard is unavoidable.
+              - Sid: GroupLookup
+                Effect: Allow
+                Action:
+                  - identitystore:GetUserId
+                  - identitystore:DescribeUser
+                  - identitystore:IsMemberInGroups
+                Resource:
+                  - !Sub
+                    - arn:${AWS::Partition}:identitystore::${ManagementAccount}:identitystore/${IdentityStoreId}
+                    - ManagementAccount: !Select [4, !Split [":", !Ref InstanceKeyArn]]
+                  - !Sub arn:${AWS::Partition}:identitystore:::user/*
+                  - !Sub arn:${AWS::Partition}:identitystore:::group/*
+                  - !Sub arn:${AWS::Partition}:identitystore:::membership/*
+              - Sid: InstanceKey
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Ref InstanceKeyArn
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub identitystore.${AWS::Region}.amazonaws.com
+              - Sid: QueryRecordsByMonth
+                Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub ${RecordsTable.Arn}/index/by-month
+              - Sid: OwnLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt HistoryLogGroup.Arn
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  HistoryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: fnc-useast2-secretsportal-history-org
+      Description: Serves the session and the history
+      CodeUri: ../src/backend/
+      Handler: services.history.handler.lambda_handler
+      Runtime: python3.14
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 10
+      Role: !GetAtt HistoryRole.Arn
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref HistoryLogGroup
+      Environment:
+        Variables:
+          IDENTITY_STORE_ID: !Ref IdentityStoreId
+          GROUP_IDS: !Ref GroupIds
+          MODE: !FindInMap [TargetsMap, !Ref Targets, Mode]
+          ACCOUNT_SLUGS: !FindInMap [TargetsMap, !Ref Targets, Slugs]
+          RECORDS_TABLE: !Ref RecordsTable
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-secrets-management-portal
+        app-name: secrets-management-portal
+        repo-name: nubesegura-secrets-management-portal
+        env-type: org
+
+  # ---------------------------------------------------------------- Encryption key
+  # Only the change function decrypts: the grant is here, not in an identity policy, and everyone else is denied.
+  PortalKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: Opens the values that the browser encrypts for the secrets portal
+      KeySpec: RSA_3072
+      KeyUsage: ENCRYPT_DECRYPT
+      PendingWindowInDays: 30
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AdministerWithoutUse
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action:
+              - kms:CancelKeyDeletion
+              - kms:CreateAlias
+              - kms:DeleteAlias
+              - kms:DescribeKey
+              - kms:DisableKey
+              - kms:EnableKey
+              - kms:GetKeyPolicy
+              - kms:GetKeyRotationStatus
+              - kms:GetPublicKey
+              - kms:ListGrants
+              - kms:ListKeyPolicies
+              - kms:ListResourceTags
+              - kms:PutKeyPolicy
+              - kms:RevokeGrant
+              - kms:ScheduleKeyDeletion
+              - kms:TagResource
+              - kms:UntagResource
+              - kms:UpdateAlias
+              - kms:UpdateKeyDescription
+            Resource: "*"
+          - Sid: ChangeDecrypts
+            Effect: Allow
+            Principal:
+              AWS: !GetAtt ChangeRole.Arn
+            Action: kms:Decrypt
+            Resource: "*"
+            Condition:
+              StringEquals:
+                kms:EncryptionAlgorithm: RSAES_OAEP_SHA_256
+          - Sid: ChangeReadsPublicKey
+            Effect: Allow
+            Principal:
+              AWS: !GetAtt ChangeRole.Arn
+            Action: kms:GetPublicKey
+            Resource: "*"
+          - Sid: DenyUseByOthers
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - kms:Decrypt
+              - kms:ReEncrypt*
+              - kms:CreateGrant
+            Resource: "*"
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-change-org
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  PortalKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: alias/kms-useast2-secretsportal-org
+      TargetKeyId: !Ref PortalKey
+
+  # ---------------------------------------------------------------- Records
+  # One year, removed by the automatic deletion. The policy names the roles by text: they refer to the table.
+  RecordsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: tb-useast2-secretsportal-records-org
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: change_id, AttributeType: S}
+        - {AttributeName: month, AttributeType: S}
+        - {AttributeName: time_id, AttributeType: S}
+      KeySchema:
+        - {AttributeName: change_id, KeyType: HASH}
+      GlobalSecondaryIndexes:
+        - IndexName: by-month
+          KeySchema:
+            - {AttributeName: month, KeyType: HASH}
+            - {AttributeName: time_id, KeyType: RANGE}
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+        RecoveryPeriodInDays: 7
+      SSESpecification:
+        SSEEnabled: true
+      DeletionProtectionEnabled: true
+      ContributorInsightsSpecification:
+        Enabled: true
+        Mode: THROTTLED_KEYS
+      ResourcePolicy:
+        PolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Sid: DenyReadOfOneRecord
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:GetItem
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org/index/*
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn:
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-change-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-breakglass-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            - Sid: DenyQuery
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:Query
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org/index/*
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn:
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-history-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-breakglass-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            - Sid: DenyOtherReads
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:BatchGetItem
+                - dynamodb:Scan
+                - dynamodb:ConditionCheckItem
+                - dynamodb:PartiQLSelect
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org/index/*
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn:
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-breakglass-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            - Sid: DenyWriteOfARecord
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org/index/*
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn:
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-change-org
+            - Sid: DenyOtherWrites
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:DeleteItem
+                - dynamodb:BatchWriteItem
+                - dynamodb:PartiQLInsert
+                - dynamodb:PartiQLUpdate
+                - dynamodb:PartiQLDelete
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org/index/*
+            - Sid: DenyCopiesAndDeletion
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:CreateBackup
+                - dynamodb:ExportTableToPointInTime
+                - dynamodb:RestoreTableToPointInTime
+                - dynamodb:EnableKinesisStreamingDestination
+                - dynamodb:DeleteTable
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org/index/*
+            # CloudFormation acts as the deploy role: stack updates keep working.
+            - Sid: DenyTableAdministration
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:PutResourcePolicy
+                - dynamodb:DeleteResourcePolicy
+                - dynamodb:UpdateTable
+                - dynamodb:UpdateContinuousBackups
+                - dynamodb:UpdateTimeToLive
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org/index/*
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn:
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-githubdeploy-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-breakglass-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  # ---------------------------------------------------------------- Practice (Targets practice only, until Stage 4)
+  # Random values that open nothing. No value is written here: Secrets Manager generates it.
+  PracticeTextSecret:
+    Type: AWS::SecretsManager::Secret
+    Condition: ConnectsPractice
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      Name: sm-useast2-secretsportal-practice-text-org
+      Description: Practice secret of the portal with a plain text value
+      GenerateSecretString:
+        PasswordLength: 32
+        ExcludePunctuation: true
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+        - {Key: secrets-portal, Value: enabled}
+
+  PracticeTextSecretPolicy:
+    Type: AWS::SecretsManager::ResourcePolicy
+    Condition: ConnectsPractice
+    Properties:
+      SecretId: !Ref PracticeTextSecret
+      BlockPublicPolicy: true
+      ResourcePolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: secretsmanager:*
+            Resource: "*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  PracticeJsonSecret:
+    Type: AWS::SecretsManager::Secret
+    Condition: ConnectsPractice
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      Name: sm-useast2-secretsportal-practice-json-org
+      Description: Practice secret of the portal with a JSON value of invented keys
+      GenerateSecretString:
+        SecretStringTemplate: '{"username":"demo-user","host":"demo.example"}'
+        GenerateStringKey: password
+        PasswordLength: 32
+        ExcludePunctuation: true
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+        - {Key: secrets-portal, Value: enabled}
+
+  PracticeJsonSecretPolicy:
+    Type: AWS::SecretsManager::ResourcePolicy
+    Condition: ConnectsPractice
+    Properties:
+      SecretId: !Ref PracticeJsonSecret
+      BlockPublicPolicy: true
+      ResourcePolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: secretsmanager:*
+            Resource: "*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # The stand-in of the role of a target account: same trust and permissions, on the two practice secrets only.
+  PracticeRole:
+    Type: AWS::IAM::Role
+    Condition: ConnectsPractice
+    DependsOn: ChangeRole
+    Properties:
+      RoleName: iamr-useast2-secretsportal-practice-org
+      Description: Practice target of the change function
+      MaxSessionDuration: 3600
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iamp-useast2-baseline-infraboundary-org
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: PortalChangeAssume
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-change-org
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:PrincipalOrgID: !Ref OrganizationId
+              StringLike:
+                sts:RoleSessionName: sp-*
+                sts:SourceIdentity: "?*"
+          # Apart: this action does not send sts:RoleSessionName.
+          - Sid: PortalChangeSourceIdentity
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-change-org
+            Action: sts:SetSourceIdentity
+            Condition:
+              StringEquals:
+                aws:PrincipalOrgID: !Ref OrganizationId
+              StringLike:
+                sts:SourceIdentity: "?*"
+      Policies:
+        - PolicyName: iamp-useast2-secretsportal-practice-org
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListNamesOnly
+                Effect: Allow
+                Action: secretsmanager:ListSecrets
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-2
+              - Sid: EnabledSecretsMetadataAndNewVersion
+                Effect: Allow
+                Action:
+                  - secretsmanager:DescribeSecret
+                  - secretsmanager:PutSecretValue
+                Resource: [!Ref PracticeTextSecret, !Ref PracticeJsonSecret]
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/secrets-portal: enabled
+              - Sid: EnabledSecretsMoveLabel
+                Effect: Allow
+                Action: secretsmanager:UpdateSecretVersionStage
+                Resource: [!Ref PracticeTextSecret, !Ref PracticeJsonSecret]
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/secrets-portal: enabled
+                    secretsmanager:VersionStage: [AWSCURRENT, SECRETS_PORTAL_PENDING]
+              - Sid: EnabledSecretsReadForOneKey
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: [!Ref PracticeTextSecret, !Ref PracticeJsonSecret]
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/secrets-portal: enabled
+                    secretsmanager:VersionStage: AWSCURRENT
+              - Sid: OwnKeysThroughSecretsManagerOnly
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:GenerateDataKey
+                Resource: !Sub arn:${AWS::Partition}:kms:us-east-2:${AWS::AccountId}:key/*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/secrets-portal: enabled
+                    kms:ViaService: secretsmanager.us-east-2.amazonaws.com
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  # ---------------------------------------------------------------- Notices, alarms and cost
+  AttemptsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: sns-useast2-secretsportal-attempts-org
+      KmsMasterKeyId: alias/aws/sns
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  AttemptsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref AttemptsTopic
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: sns:Publish
+            Resource: !Ref AttemptsTopic
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+          # Only the change function sends the notices. Confirming the subscription is not restricted.
+          - Sid: DenyPublishByOthers
+            Effect: Deny
+            Principal: "*"
+            Action: sns:Publish
+            Resource: !Ref AttemptsTopic
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-change-org
+          - Sid: DenyTopicManagementByOthers
+            Effect: Deny
+            Principal: "*"
+            Action:
+              - sns:Subscribe
+              - sns:SetTopicAttributes
+              - sns:AddPermission
+              - sns:RemovePermission
+              - sns:DeleteTopic
+              - sns:PutDataProtectionPolicy
+            Resource: !Ref AttemptsTopic
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-githubdeploy-org
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-breakglass-org
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+
+  # The mailbox has to confirm it once.
+  AttemptsSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref AttemptsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # Alarms and budget notices only: nothing confidential travels here.
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: sns-useast2-secretsportal-alerts-org
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  AlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref AlertTopic
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowAlarms
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref "AWS::AccountId"
+          - Sid: AllowBudget
+            Effect: Allow
+            Principal:
+              Service: budgets.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref "AWS::AccountId"
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # The mailbox has to confirm it once.
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # The function logs one of these events when the trace of a change is not complete.
+  ChangeProblemFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref ChangeLogGroup
+      FilterPattern: '{ $.event = "result_unknown" || $.event = "record_not_written" || $.event = "notice_failed" }'
+      MetricTransformations:
+        - MetricNamespace: !Ref "AWS::StackName"
+          MetricName: ChangeProblem
+          MetricValue: "1"
+
+  # Errors of Lambda include timeouts: a function that dies sends no email.
+  ChangeProblemAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: alrm-useast2-secretsportal-change-problem-org
+      AlarmDescription: A change did not end well or left no complete trace. See the log of the change function.
+      Metrics:
+        - Id: problems
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: !Ref "AWS::StackName"
+              MetricName: ChangeProblem
+            Period: 300
+            Stat: Sum
+        - Id: errors
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref ChangeFunction
+            Period: 300
+            Stat: Sum
+        - Id: total
+          # A metric without data counts as zero.
+          Expression: FILL(problems, 0) + FILL(errors, 0)
+          Label: Change problems
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  NoticeDeliveryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: alrm-useast2-secretsportal-notice-delivery-org
+      AlarmDescription: A notice of an attempt was not delivered. Check the subscription of the topic of attempts.
+      Namespace: AWS/SNS
+      MetricName: NumberOfNotificationsFailed
+      Dimensions:
+        - Name: TopicName
+          Value: !GetAtt AttemptsTopic.TopicName
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  ApiCertificateExpiry30Alarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasApiName
+    Properties:
+      AlarmName: alrm-useast2-secretsportal-api-cert-30-org
+      AlarmDescription: The certificate of the API expires in 30 days or less. Check its validation record.
+      Namespace: AWS/CertificateManager
+      MetricName: DaysToExpiry
+      Dimensions:
+        - Name: CertificateArn
+          Value: !Ref ApiCertificate
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 30
+      ComparisonOperator: LessThanOrEqualToThreshold
+      # The metric stops after the expiry: the alarm has to stay on.
+      TreatMissingData: ignore
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  ApiCertificateExpiry7Alarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasApiName
+    Properties:
+      AlarmName: alrm-useast2-secretsportal-api-cert-7-org
+      AlarmDescription: The certificate of the API expires in 7 days or less. Check its validation record.
+      Namespace: AWS/CertificateManager
+      MetricName: DaysToExpiry
+      Dimensions:
+        - Name: CertificateArn
+          Value: !Ref ApiCertificate
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 7
+      ComparisonOperator: LessThanOrEqualToThreshold
+      # The metric stops after the expiry: the alarm has to stay on.
+      TreatMissingData: ignore
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  Budget:
+    Type: AWS::Budgets::Budget
+    DependsOn: AlertTopicPolicy
+    Properties:
+      Budget:
+        BudgetName: bdg-useast2-secretsportal-org
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: 10
+          Unit: USD
+        CostFilters:
+          TagKeyValue:
+            - "user:project-name$nubesegura-secrets-management-portal"
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref AlertTopic
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref AlertTopic
+      ResourceTags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+# Nothing else: the logs of a public repository show them.
+Outputs:
+  DistributionId:
+    Description: Distribution of the portal, parameter of the edge stack
+    Value: !Ref Distribution
+  SiteAddress:
+    Description: Address of the portal
+    Value: !If [UsesOwnName, !Ref SiteDomainName, !GetAtt Distribution.DomainName]
+  DistributionDomainName:
+    Condition: HasApiName
+    Description: Target of the alias of the own name of the site
+    Value: !GetAtt Distribution.DomainName
+  ApiRegionalDomainName:
+    Condition: HasApiName
+    Description: Target of the alias of the own name of the API
+    Value: !GetAtt ApiDomain.RegionalDomainName
+  LoginDomain:
+    Description: login_domain of config.json
+    Value: !Sub ${LoginDomainPrefix}.auth.${AWS::Region}.amazoncognito.com
+  ClientId:
+    Condition: LoginOn
+    Description: client_id of config.json
+    Value: !Ref UserPoolClient
+  Mode:
+    Description: mode of config.json
+    Value: !FindInMap [TargetsMap, !Ref Targets, Mode]
