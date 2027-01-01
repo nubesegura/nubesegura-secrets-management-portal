@@ -6,7 +6,7 @@ import logging
 from typing import Any
 
 import pytest
-from conftest import Directory, body, environment, event
+from conftest import Directory, body, closed_change, environment, event
 
 from secrets_portal.config.change import build_change
 from secrets_portal.config.history import build_history
@@ -15,9 +15,9 @@ MARKED = "MARKED-fake-value"
 ROUTES = [
     (build_history, "GET /api/session"),
     (build_history, "GET /api/history"),
-    (build_change, "GET /api/secrets"),
-    (build_change, "GET /api/secret"),
-    (build_change, "POST /api/changes"),
+    (closed_change, "GET /api/secrets"),
+    (closed_change, "GET /api/secret"),
+    (closed_change, "POST /api/changes"),
 ]
 
 
@@ -48,13 +48,10 @@ def test_session_of_a_closed_portal_and_unknown_fields(directory: Directory) -> 
 @pytest.mark.parametrize(
     ("build", "route", "user", "status", "code"),
     [
-        (build_history, "GET /api/history", "aud", 503, "history_not_available"),
         (build_history, "GET /api/history", "dev", 403, "no_access"),
-        (build_change, "GET /api/secrets", "sec", 503, "account_not_available"),
-        (build_change, "GET /api/secret", "aud", 403, "no_access"),
-        (build_change, "POST /api/changes", "sec", 503, "not_recorded"),
-        (build_change, "POST /api/changes", "aud", 403, "no_access"),
-        (build_change, "GET /api/other", "sec", 400, "bad_request"),
+        (closed_change, "GET /api/secret", "aud", 403, "no_access"),
+        (closed_change, "POST /api/changes", "aud", 403, "no_access"),
+        (closed_change, "GET /api/other", "sec", 400, "bad_request"),
     ],
 )
 def test_other_routes_refuse(directory: Directory, build: Any, route: str, user: str, status: int, code: str) -> None:
@@ -70,7 +67,7 @@ def test_a_silent_directory_denies_every_route(directory: Directory, build: Any,
 
 
 def test_only_the_change_asks_the_directory_each_time(directory: Directory) -> None:
-    app = build_change(environment(), directory)
+    app = closed_change(environment(), directory)
     for route in ("GET /api/secrets", "GET /api/secrets", "POST /api/changes", "POST /api/changes"):
         app(event(route))
     assert directory.lookups == 3
@@ -108,7 +105,7 @@ def test_an_sdk_error_is_logged_without_its_text(capsys: pytest.CaptureFixture[s
         def find_user(self, user_name: str, group_ids: Any) -> Any:
             raise ValueError(f"Parameter validation failed: {MARKED}")
 
-    response = build_change(environment(), Broken())(event("POST /api/changes"))
+    response = closed_change(environment(), Broken())(event("POST /api/changes"))
     logged = capsys.readouterr().out
     assert (response["statusCode"], body(response)["error"]["code"]) == (500, "internal_error")
     assert MARKED not in response["body"] + logged
@@ -126,6 +123,9 @@ def test_an_sdk_error_is_logged_without_its_text(capsys: pytest.CaptureFixture[s
         {"ACCOUNT_SLUGS": "develop,sandbox"},
         {"PRODUCTION_ACCOUNT_ID": ""},
         {"PRODUCTION_ACCOUNT_ID": "111111111111"},
+        {"RECORDS_TABLE": ""},
+        {"KEY_ID": ""},
+        {"ATTEMPTS_TOPIC_ARN": "not-an-arn"},
     ],
 )
 def test_wrong_configuration_closes_the_function(

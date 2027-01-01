@@ -13,7 +13,7 @@ CACHE_ENTRIES = 1000
 @dataclass(frozen=True)
 class Decision:
     access: Access
-    # The Identity Store ID, only for a user with access.
+    # The Identity Store ID, when the directory has the exact user name; also for a refused user.
     user_id: str | None = None
 
 
@@ -50,7 +50,9 @@ class Authorizer:
         # What was remembered is older than this answer: a refused change must not leave reads open.
         self._cache.pop(user_name, None)
         # A directory that ignores case must not turn one user name into another.
-        if user is None or not user.enabled or user.user_name != user_name:
+        if user is None or user.user_name != user_name:
             return Decision(Access.NONE)
+        if not user.enabled:
+            return Decision(Access.NONE, user.user_id)
         access = access_of(self._groups[group_id] for group_id in user.group_ids if group_id in self._groups)
-        return Decision(access, user.user_id if access > Access.NONE else None)
+        return Decision(access, user.user_id)

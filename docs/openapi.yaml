@@ -555,7 +555,7 @@ components:
         user:
           type: string
           minLength: 1
-          description: The `sub` of the token.
+          description: The `sub` of the token. Another value is rejected with cause `altered`.
         account:
           type: string
           minLength: 1

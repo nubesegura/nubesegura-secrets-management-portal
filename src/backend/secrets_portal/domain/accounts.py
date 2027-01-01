@@ -2,6 +2,9 @@
 
 from dataclasses import dataclass
 
+# The only Region of the portal and of the secrets that it changes.
+REGION = "us-east-2"
+
 
 @dataclass(frozen=True)
 class Account:

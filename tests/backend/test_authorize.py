@@ -32,7 +32,8 @@ def test_access_table(directory: Directory, user_name: str, access: Access) -> N
     directory.disabled.add("off")
     decision = Authorizer(directory, GROUP_IDS, Clock()).decide(user_name)
     assert decision.access == access
-    assert (decision.user_id is None) == (access == Access.NONE)
+    # The ID is known also for a refused user: its attempt is recorded with it.
+    assert decision.user_id == (None if user_name in ("unknown", "SEC") else f"user-{user_name}")
 
 
 def test_a_read_remembers_five_minutes_and_a_change_never(directory: Directory) -> None:

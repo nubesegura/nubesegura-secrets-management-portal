@@ -3,13 +3,16 @@
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from secrets_portal.domain.access import GROUP_ACCESS
 from secrets_portal.domain.accounts import ACCOUNTS, MODE_SLUGS, Account
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 ACCOUNT_ID_VARIABLES = {"develop": "DEVELOP_ACCOUNT_ID", "production": "PRODUCTION_ACCOUNT_ID"}
+
+
+_TOPIC_ARN = re.compile(r"arn:aws:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+")
 
 
 class ConfigurationError(Exception):
@@ -24,11 +27,22 @@ class Settings:
     accounts: tuple[Account, ...]
     # By slug; only for the function that enters the accounts.
     account_ids: Mapping[str, str] = field(default_factory=dict)
+    records_table: str = ""
+    # Only for the function that changes secrets.
+    key_id: str = ""
+    attempts_topic_arn: str = ""
 
 
 def log_level(environ: Mapping[str, str]) -> str:
     level = environ.get("LOG_LEVEL", "INFO")
     return level if level in LOG_LEVELS else "INFO"
+
+
+def _required(environ: Mapping[str, str], name: str) -> str:
+    value = environ.get(name, "")
+    if not value:
+        raise ConfigurationError(f"{name} is missing")
+    return value
 
 
 def _group_ids(text: str) -> dict[str, str]:
@@ -78,5 +92,18 @@ def load_settings(environ: Mapping[str, str], *, enters_accounts: bool) -> Setti
         raise ConfigurationError("IDENTITY_STORE_ID is missing")
     mode = environ.get("MODE", "")
     accounts = _accounts(mode, environ.get("ACCOUNT_SLUGS", ""))
-    account_ids = _account_ids(environ, accounts) if enters_accounts else {}
-    return Settings(identity_store_id, _group_ids(environ.get("GROUP_IDS", "")), mode, accounts, account_ids)
+    group_ids = _group_ids(environ.get("GROUP_IDS", ""))
+    records_table = _required(environ, "RECORDS_TABLE")
+    settings = Settings(identity_store_id, group_ids, mode, accounts, records_table=records_table)
+    if not enters_accounts:
+        return settings
+    topic = environ.get("ATTEMPTS_TOPIC_ARN", "")
+    # The practice secrets live in the account of the portal, which the ARN of its topic names.
+    if not _TOPIC_ARN.fullmatch(topic):
+        raise ConfigurationError("ATTEMPTS_TOPIC_ARN must be the ARN of a topic")
+    return replace(
+        settings,
+        account_ids=_account_ids(environ, accounts),
+        key_id=_required(environ, "KEY_ID"),
+        attempts_topic_arn=topic,
+    )

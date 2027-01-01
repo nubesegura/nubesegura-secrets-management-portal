@@ -4,11 +4,12 @@ import json
 import logging
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import Any, Protocol
 
 from secrets_portal.application.use_cases.authorize import Authorizer, Decision
 from secrets_portal.domain.access import Access
+from secrets_portal.domain.causes import Cause
 from secrets_portal.domain.errors import IdentityUnavailableError
 
 PROVIDER_PREFIX = "IdentityCenter_"
@@ -16,7 +17,18 @@ PROVIDER_PREFIX = "IdentityCenter_"
 REQUIRED_USE = "id"
 
 Response = dict[str, Any]
-App = Callable[[Mapping[str, Any]], Response]
+# Seconds left of the invocation.
+TimeLeft = Callable[[], float]
+
+
+def _none_left() -> float:
+    """Without the context of Lambda no write starts."""
+    return 0.0
+
+
+class App(Protocol):
+    def __call__(self, event: Mapping[str, Any], time_left: TimeLeft = ...) -> Response: ...
+
 
 _access_log = logging.getLogger("secrets_portal.audit")
 _log = logging.getLogger("secrets_portal.api")
@@ -27,9 +39,13 @@ class Caller:
     sub: str
     # None when the token does not come from Identity Center.
     user_name: str | None
+    # Of the invocation of this request.
+    time_left: TimeLeft = _none_left
 
 
 Handle = Callable[[Mapping[str, Any], Caller, Decision], Response]
+# Answers a request whose access was refused or could not be checked, for a route that records its attempts.
+Refused = Callable[[Mapping[str, Any], Caller, Decision, Cause], Response]
 
 
 @dataclass(frozen=True)
@@ -38,6 +54,7 @@ class Route:
     required: Access
     # Ask the directory now instead of using a remembered decision.
     live: bool = False
+    refused: Refused | None = None
 
 
 def answer(status: int, payload: Mapping[str, Any]) -> Response:
@@ -55,15 +72,6 @@ def reference_of(event: Mapping[str, Any]) -> str:
 def error(status: int, code: str, event: Mapping[str, Any]) -> Response:
     """Answer an error. The body depends only on the code and the reference."""
     return answer(status, {"error": {"code": code, "reference": reference_of(event)}})
-
-
-def refusal(status: int, code: str) -> Handle:
-    """Handle of a route that does nothing yet."""
-
-    def handle(event: Mapping[str, Any], _: Caller, __: Decision) -> Response:
-        return error(status, code, event)
-
-    return handle
 
 
 def _caller(event: Mapping[str, Any]) -> Caller | None:
@@ -96,18 +104,28 @@ def serve(routes: Mapping[str, Route], authorizer: Authorizer) -> App:
         decision = Decision(Access.NONE)
         if caller.user_name is not None:
             ask = authorizer.decide if route.live else authorizer.remembered
-            decision = ask(caller.user_name)
+            try:
+                decision = ask(caller.user_name)
+            except IdentityUnavailableError as failure:
+                if route.refused is None:
+                    raise
+                _log.error("identity_unavailable", extra={"error": str(failure), "reference": reference_of(event)})
+                return route.refused(event, caller, decision, Cause.ACCESS_NOT_VERIFIED)
         if caller.user_name is None or decision.access < route.required:
+            if route.refused is not None:
+                return route.refused(event, caller, decision, Cause.NOT_ALLOWED)
             return error(403, "no_access", event)
         return route.handle(event, caller, decision)
 
-    def app(event: Mapping[str, Any]) -> Response:
+    def app(event: Mapping[str, Any], time_left: TimeLeft = _none_left) -> Response:
         key = event.get("routeKey")
         # Only a known route key reaches the logs.
         name = key if isinstance(key, str) and key in routes else None
         caller: Caller | None = None
         try:
             caller = _caller(event)
+            if caller is not None:
+                caller = replace(caller, time_left=time_left)
             if caller is None:
                 # The gateway answers 401 without a code; so does the function.
                 response: Response = {"statusCode": 401, "headers": {"cache-control": "no-store"}}

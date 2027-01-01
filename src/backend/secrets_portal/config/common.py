@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from secrets_portal.adapters.inbound.api import App, Response, error
+from secrets_portal.adapters.inbound.api import App, Response, TimeLeft, error
 from secrets_portal.adapters.outbound.identity_store import IdentityStoreDirectory, create_client
 from secrets_portal.application.ports.identity import IdentityDirectory
 from secrets_portal.application.use_cases.authorize import Authorizer
@@ -27,7 +27,7 @@ def build(
     except ConfigurationError as failure:
         logging.getLogger("secrets_portal.config").error("configuration_error", extra={"reason": str(failure)})
 
-        def closed(event: Mapping[str, Any]) -> Response:
+        def closed(event: Mapping[str, Any], time_left: TimeLeft | None = None) -> Response:
             return error(500, "internal_error", event)
 
         return closed
