@@ -2,7 +2,8 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >-
   Secrets Management Portal, application stack (us-east-2): site, login, API, functions, encryption key, records,
-  topics, alarms and budget. Two public switches, LoginEnabled and Targets, decide what is connected.
+  topics, alarms and budget. Public switches: LoginEnabled and Targets decide what is connected, AddressStage the
+  address.
 
 Parameters:
   LoginEnabled:
@@ -13,6 +14,22 @@ Parameters:
     Type: String
     Description: Public switch. Accounts that the portal is connected to.
     AllowedValues: [none, practice, develop, develop-and-production]
+  SiteDomainName:
+    Type: String
+    Description: Own name of the portal. Changing it replaces the certificate; see the runbook.
+    AllowedPattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,}$"
+  AddressStage:
+    Type: String
+    Description: >-
+      Public switch. none: only the address of AWS. prepare: certificate and API name. both: the two addresses of the
+      site work. own: only the own address. Never skip a step, in either direction.
+    AllowedValues: [none, prepare, both, own]
+  SiteCertificateArn:
+    Type: String
+    Description: Certificate of the own address, output of the edge stack. Required with both and own.
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:acm:us-east-1:[0-9]{12}:certificate/[A-Za-z0-9-]+$"
   LoginDomainPrefix:
     Type: String
     Description: Prefix of the Cognito login domain, unique in the Region. Changing it replaces the domain.
@@ -52,6 +69,12 @@ Parameters:
     NoEcho: true
     Default: ""
     AllowedPattern: "^$|^[0-9]{12}$"
+  OrganizationId:
+    Type: String
+    Description: ID of the organization, for the trust of the practice role. Required with Targets practice.
+    NoEcho: true
+    Default: ""
+    AllowedPattern: "^$|^o-[a-z0-9]{10,32}$"
   ProductionAccountId:
     Type: String
     Description: Production account. Required when Targets includes it.
@@ -70,6 +93,11 @@ Rules:
     Assertions:
       - Assert: !Not [!Equals [!Ref SamlMetadataUrl, ""]]
         AssertDescription: SamlMetadataUrl is required with LoginEnabled true.
+  PracticeValues:
+    RuleCondition: !Equals [!Ref Targets, practice]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref OrganizationId, ""]]
+        AssertDescription: OrganizationId is required with Targets practice.
   DevelopValues:
     RuleCondition: !Or [!Equals [!Ref Targets, develop], !Equals [!Ref Targets, develop-and-production]]
     Assertions:
@@ -80,11 +108,23 @@ Rules:
     Assertions:
       - Assert: !Not [!Equals [!Ref ProductionAccountId, ""]]
         AssertDescription: ProductionAccountId is required when Targets includes Production.
+  OwnAddressValues:
+    RuleCondition: !Or [!Equals [!Ref AddressStage, both], !Equals [!Ref AddressStage, own]]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref SiteCertificateArn, ""]]
+        AssertDescription: SiteCertificateArn is required with AddressStage both or own.
 
-# Which real accounts the switch connects.
+# What each switch creates and connects.
 Conditions:
+  LoginOn: !Equals [!Ref LoginEnabled, "true"]
+  ConnectsPractice: !Equals [!Ref Targets, practice]
   ConnectsDevelop: !Or [!Equals [!Ref Targets, develop], !Equals [!Ref Targets, develop-and-production]]
   ConnectsProduction: !Equals [!Ref Targets, develop-and-production]
+  HasApiName: !Not [!Equals [!Ref AddressStage, none]]
+  UsesOwnName: !Or [!Equals [!Ref AddressStage, both], !Equals [!Ref AddressStage, own]]
+  IsOwn: !Equals [!Ref AddressStage, own]
+  # The rules already require it with both and own: the distribution that names it needs one.
+  HasOwnCertificate: !And [!Condition UsesOwnName, !Not [!Equals [!Ref SiteCertificateArn, ""]]]
 
 # What the functions and the site are told for each value of Targets. None of it is private.
 Mappings:
@@ -96,7 +136,7 @@ Mappings:
 
 Resources:
   # ---------------------------------------------------------------- Site
-  # SSE-S3 and not SSE-KMS: the bucket holds only the public files of the web build.
+  # The bucket holds only the public files of the web build.
   SiteBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -277,8 +317,13 @@ Resources:
         IPV6Enabled: true
         PriceClass: PriceClass_100
         DefaultRootObject: index.html
-        ViewerCertificate:
-          CloudFrontDefaultCertificate: true
+        Aliases: !If [HasOwnCertificate, [!Ref SiteDomainName], !Ref "AWS::NoValue"]
+        ViewerCertificate: !If
+          - HasOwnCertificate
+          - AcmCertificateArn: !Ref SiteCertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
         Restrictions:
           GeoRestriction:
             RestrictionType: blacklist
@@ -290,7 +335,10 @@ Resources:
             S3OriginConfig:
               OriginAccessIdentity: ""
           - Id: api
-            DomainName: !Sub ${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+            DomainName: !If
+              - UsesOwnName
+              - !Ref ApiDomain
+              - !Sub ${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}
             CustomOriginConfig:
               OriginProtocolPolicy: https-only
               HTTPSPort: 443
@@ -360,6 +408,59 @@ Resources:
       Domain: !Ref LoginDomainPrefix
       ManagedLoginVersion: 1
 
+  IdentityProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: LoginOn
+    Properties:
+      UserPoolId: !Ref UserPool
+      # The backend and the site expect exactly this name. No attribute is mapped.
+      ProviderName: IdentityCenter
+      ProviderType: SAML
+      ProviderDetails:
+        MetadataURL: !Ref SamlMetadataUrl
+        IDPSignout: "false"
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: LoginOn
+    Properties:
+      ClientName: cgnc-useast2-secretsportal-org
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid]
+      SupportedIdentityProviders:
+        - !Ref IdentityProvider
+      # The site sends exactly these two addresses.
+      CallbackURLs: !If
+        - IsOwn
+        - - !Sub https://${SiteDomainName}/
+        - !If
+          - HasApiName
+          - - !Sub https://${Distribution.DomainName}/
+            - !Sub https://${SiteDomainName}/
+          - - !Sub https://${Distribution.DomainName}/
+      LogoutURLs: !If
+        - IsOwn
+        - - !Sub https://${SiteDomainName}/?signed-out
+        - !If
+          - HasApiName
+          - - !Sub https://${Distribution.DomainName}/?signed-out
+            - !Sub https://${SiteDomainName}/?signed-out
+          - - !Sub https://${Distribution.DomainName}/?signed-out
+      # Without a list, password (SRP) and custom flows are on.
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      IdTokenValidity: 5
+      AccessTokenValidity: 5
+      RefreshTokenValidity: 60
+      TokenValidityUnits:
+        IdToken: minutes
+        AccessToken: minutes
+        RefreshToken: minutes
+
   # ---------------------------------------------------------------- API
   Api:
     Type: AWS::ApiGatewayV2::Api
@@ -367,7 +468,7 @@ Resources:
       Name: apig-useast2-secretsportal-org
       ProtocolType: HTTP
       # The origin of CloudFront until the own address exists.
-      DisableExecuteApiEndpoint: false
+      DisableExecuteApiEndpoint: !If [IsOwn, true, false]
       Tags:
         team-owner: nube-segura
         project-name: nubesegura-secrets-management-portal
@@ -375,7 +476,7 @@ Resources:
         repo-name: nubesegura-secrets-management-portal
         env-type: org
 
-  # Closed portal: no app client exists, so no token has this audience and every route answers 401.
+  # Closed portal (LoginEnabled false): no app client exists, so no token has the audience and every route answers 401.
   Authorizer:
     Type: AWS::ApiGatewayV2::Authorizer
     Properties:
@@ -385,7 +486,7 @@ Resources:
       IdentitySource: [$request.header.Authorization]
       JwtConfiguration:
         Audience:
-          - no-login-client
+          - !If [LoginOn, !Ref UserPoolClient, no-login-client]
         Issuer: !GetAtt UserPool.ProviderURL
 
   ApiLogGroup:
@@ -428,6 +529,48 @@ Resources:
         env-type: org
 
   # After the policy: the function is ready for the API before the integration points to it.
+  # The own name of the API, the origin of CloudFront with both and own.
+  ApiCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Condition: HasApiName
+    Properties:
+      DomainName: !Sub api.${SiteDomainName}
+      ValidationMethod: DNS
+      KeyAlgorithm: RSA_2048
+      Tags:
+        - {Key: Name, Value: acm-useast2-secretsportal-api-org}
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  ApiDomain:
+    Type: AWS::ApiGatewayV2::DomainName
+    Condition: HasApiName
+    Properties:
+      DomainName: !Sub api.${SiteDomainName}
+      DomainNameConfigurations:
+        - CertificateArn: !Ref ApiCertificate
+          EndpointType: REGIONAL
+          IpAddressType: ipv4
+          SecurityPolicy: TLS_1_2
+      Tags:
+        team-owner: nube-segura
+        project-name: nubesegura-secrets-management-portal
+        app-name: secrets-management-portal
+        repo-name: nubesegura-secrets-management-portal
+        env-type: org
+
+  # Without a mapping key: the paths do not change.
+  ApiDomainMapping:
+    Type: AWS::ApiGatewayV2::ApiMapping
+    Condition: HasApiName
+    Properties:
+      ApiId: !Ref Api
+      DomainName: !Ref ApiDomain
+      Stage: !Ref ApiStage
+
   ChangeIntegration:
     Type: AWS::ApiGatewayV2::Integration
     DependsOn: ChangeResourcePolicy
@@ -634,6 +777,35 @@ Resources:
                 Effect: Allow
                 Action: sns:Publish
                 Resource: !Ref AttemptsTopic
+              # By its ARN text: the practice role trusts this role, which has to exist first.
+              - !If
+                - ConnectsPractice
+                - Sid: EnterThePracticeRole
+                  Effect: Allow
+                  Action:
+                    - sts:AssumeRole
+                    - sts:SetSourceIdentity
+                  Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-practice-org
+                - !Ref "AWS::NoValue"
+              # One role in each connected account, built by the accounts baseline.
+              - !If
+                - ConnectsDevelop
+                - Sid: EnterTheDevelopRole
+                  Effect: Allow
+                  Action:
+                    - sts:AssumeRole
+                    - sts:SetSourceIdentity
+                  Resource: !Sub arn:${AWS::Partition}:iam::${DevelopAccountId}:role/iamr-useast2-accounts-secretswriter-org
+                - !Ref "AWS::NoValue"
+              - !If
+                - ConnectsProduction
+                - Sid: EnterTheProductionRole
+                  Effect: Allow
+                  Action:
+                    - sts:AssumeRole
+                    - sts:SetSourceIdentity
+                  Resource: !Sub arn:${AWS::Partition}:iam::${ProductionAccountId}:role/iamr-useast2-accounts-secretswriter-org
+                - !Ref "AWS::NoValue"
               - Sid: OwnLogs
                 Effect: Allow
                 Action:
@@ -981,6 +1153,173 @@ Resources:
         - {Key: repo-name, Value: nubesegura-secrets-management-portal}
         - {Key: env-type, Value: org}
 
+  # ---------------------------------------------------------------- Practice (Targets practice only, until Stage 4)
+  # Random values that open nothing. No value is written here: Secrets Manager generates it.
+  PracticeTextSecret:
+    Type: AWS::SecretsManager::Secret
+    Condition: ConnectsPractice
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      Name: sm-useast2-secretsportal-practice-text-org
+      Description: Practice secret of the portal with a plain text value
+      GenerateSecretString:
+        PasswordLength: 32
+        ExcludePunctuation: true
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+        - {Key: secrets-portal, Value: enabled}
+
+  PracticeTextSecretPolicy:
+    Type: AWS::SecretsManager::ResourcePolicy
+    Condition: ConnectsPractice
+    Properties:
+      SecretId: !Ref PracticeTextSecret
+      BlockPublicPolicy: true
+      ResourcePolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: secretsmanager:*
+            Resource: "*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  PracticeJsonSecret:
+    Type: AWS::SecretsManager::Secret
+    Condition: ConnectsPractice
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      Name: sm-useast2-secretsportal-practice-json-org
+      Description: Practice secret of the portal with a JSON value of invented keys
+      GenerateSecretString:
+        SecretStringTemplate: '{"username":"demo-user","host":"demo.example"}'
+        GenerateStringKey: password
+        PasswordLength: 32
+        ExcludePunctuation: true
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+        - {Key: secrets-portal, Value: enabled}
+
+  PracticeJsonSecretPolicy:
+    Type: AWS::SecretsManager::ResourcePolicy
+    Condition: ConnectsPractice
+    Properties:
+      SecretId: !Ref PracticeJsonSecret
+      BlockPublicPolicy: true
+      ResourcePolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: secretsmanager:*
+            Resource: "*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # The stand-in of the role of a target account: same trust and permissions, on the two practice secrets only.
+  PracticeRole:
+    Type: AWS::IAM::Role
+    Condition: ConnectsPractice
+    DependsOn: ChangeRole
+    Properties:
+      RoleName: iamr-useast2-secretsportal-practice-org
+      Description: Practice target of the change function
+      MaxSessionDuration: 3600
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iamp-useast2-baseline-infraboundary-org
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: PortalChangeAssume
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-change-org
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:PrincipalOrgID: !Ref OrganizationId
+              StringLike:
+                sts:RoleSessionName: sp-*
+                sts:SourceIdentity: "?*"
+          # Apart: this action does not send sts:RoleSessionName.
+          - Sid: PortalChangeSourceIdentity
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-change-org
+            Action: sts:SetSourceIdentity
+            Condition:
+              StringEquals:
+                aws:PrincipalOrgID: !Ref OrganizationId
+              StringLike:
+                sts:SourceIdentity: "?*"
+      Policies:
+        - PolicyName: iamp-useast2-secretsportal-practice-org
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListNamesOnly
+                Effect: Allow
+                Action: secretsmanager:ListSecrets
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: us-east-2
+              - Sid: EnabledSecretsMetadataAndNewVersion
+                Effect: Allow
+                Action:
+                  - secretsmanager:DescribeSecret
+                  - secretsmanager:PutSecretValue
+                Resource: [!Ref PracticeTextSecret, !Ref PracticeJsonSecret]
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/secrets-portal: enabled
+              - Sid: EnabledSecretsMoveLabel
+                Effect: Allow
+                Action: secretsmanager:UpdateSecretVersionStage
+                Resource: [!Ref PracticeTextSecret, !Ref PracticeJsonSecret]
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/secrets-portal: enabled
+                    secretsmanager:VersionStage: [AWSCURRENT, SECRETS_PORTAL_PENDING]
+              - Sid: EnabledSecretsReadForOneKey
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: [!Ref PracticeTextSecret, !Ref PracticeJsonSecret]
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/secrets-portal: enabled
+                    secretsmanager:VersionStage: AWSCURRENT
+              - Sid: OwnKeysThroughSecretsManagerOnly
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:GenerateDataKey
+                Resource: !Sub arn:${AWS::Partition}:kms:us-east-2:${AWS::AccountId}:key/*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/secrets-portal: enabled
+                    kms:ViaService: secretsmanager.us-east-2.amazonaws.com
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
   # ---------------------------------------------------------------- Notices, alarms and cost
   AttemptsTopic:
     Type: AWS::SNS::Topic
@@ -1019,7 +1358,7 @@ Resources:
       Protocol: email
       Endpoint: !Ref AlertEmail
 
-  # Not encrypted: an alarm cannot publish with the AWS managed key and nothing confidential travels here.
+  # Alarms and budget notices only: nothing confidential travels here.
   AlertTopic:
     Type: AWS::SNS::Topic
     Properties:
@@ -1153,6 +1492,60 @@ Resources:
         - {Key: repo-name, Value: nubesegura-secrets-management-portal}
         - {Key: env-type, Value: org}
 
+  ApiCertificateExpiry30Alarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasApiName
+    Properties:
+      AlarmName: alrm-useast2-secretsportal-api-cert-30-org
+      AlarmDescription: The certificate of the API expires in 30 days or less. Check its validation record.
+      Namespace: AWS/CertificateManager
+      MetricName: DaysToExpiry
+      Dimensions:
+        - Name: CertificateArn
+          Value: !Ref ApiCertificate
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 30
+      ComparisonOperator: LessThanOrEqualToThreshold
+      # The metric stops after the expiry: the alarm has to stay on.
+      TreatMissingData: ignore
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  ApiCertificateExpiry7Alarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasApiName
+    Properties:
+      AlarmName: alrm-useast2-secretsportal-api-cert-7-org
+      AlarmDescription: The certificate of the API expires in 7 days or less. Check its validation record.
+      Namespace: AWS/CertificateManager
+      MetricName: DaysToExpiry
+      Dimensions:
+        - Name: CertificateArn
+          Value: !Ref ApiCertificate
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 7
+      ComparisonOperator: LessThanOrEqualToThreshold
+      # The metric stops after the expiry: the alarm has to stay on.
+      TreatMissingData: ignore
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
   Budget:
     Type: AWS::Budgets::Budget
     DependsOn: AlertTopicPolicy
@@ -1198,10 +1591,22 @@ Outputs:
     Value: !Ref Distribution
   SiteAddress:
     Description: Address of the portal
+    Value: !If [UsesOwnName, !Ref SiteDomainName, !GetAtt Distribution.DomainName]
+  DistributionDomainName:
+    Condition: HasApiName
+    Description: Target of the alias of the own name of the site
     Value: !GetAtt Distribution.DomainName
+  ApiRegionalDomainName:
+    Condition: HasApiName
+    Description: Target of the alias of the own name of the API
+    Value: !GetAtt ApiDomain.RegionalDomainName
   LoginDomain:
     Description: login_domain of config.json
     Value: !Sub ${LoginDomainPrefix}.auth.${AWS::Region}.amazoncognito.com
+  ClientId:
+    Condition: LoginOn
+    Description: client_id of config.json
+    Value: !Ref UserPoolClient
   Mode:
     Description: mode of config.json
     Value: !FindInMap [TargetsMap, !Ref Targets, Mode]

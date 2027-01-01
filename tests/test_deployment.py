@@ -22,6 +22,7 @@ PRIVATE = {
     "INSTANCE_KEY_ARN": "arn:aws:kms:us-east-2:123456789012:key/abc",
     "GROUP_IDS": '{"SecOps":"g-one","Auditor":"g-two"}',
     "SAML_METADATA_URL": "https://example.com/metadata/x",
+    "ORGANIZATION_ID": "o-demo123456",
     "DEVELOP_ACCOUNT_ID": "210987654321",
     "PRODUCTION_ACCOUNT_ID": "123456789012",
 }
@@ -46,7 +47,7 @@ class Pipeline:
         for name in ("scripts/changesets.sh", "samconfig.toml", "templates"):
             (self.repo / name).symlink_to(ROOT / name)
         values = json.loads((ROOT / "parameters/org.json").read_text())
-        values |= {"LoginEnabled": "false", "Targets": "none"} | (switches or {})
+        values |= {"LoginEnabled": "false", "Targets": "none", "AddressStage": "none"} | (switches or {})
         (self.repo / "parameters/org.json").write_text(json.dumps(values))
         (tmp / "bin").mkdir()
         for tool in ("aws", "sam", "gh"):
@@ -109,7 +110,8 @@ def test_every_private_parameter_of_the_templates_is_passed_and_masked(tmp_path:
 
     assert pipeline.run("plan").returncode == 0, pipeline.output
     passed = {item["ParameterKey"] for item in pipeline.state()["sets"][f"{APP}/{PLAN}"]["parameters"]}
-    assert private <= passed
+    # The certificate is not a secret of the environment: it comes from the edge stack.
+    assert private - {"SiteCertificateArn"} <= passed
 
     # Every secret of the plan is given to the mask step, which hides what a tool could print in another form.
     steps = workflow("deploy")["jobs"]["plan"]["steps"]
@@ -124,6 +126,7 @@ def test_every_private_parameter_of_the_templates_is_passed_and_masked(tmp_path:
     ("switches", "missing"),
     [
         ({"LoginEnabled": "true"}, "SAML_METADATA_URL"),
+        ({"Targets": "practice"}, "ORGANIZATION_ID"),
         ({"Targets": "develop"}, "DEVELOP_ACCOUNT_ID"),
         ({"Targets": "develop-and-production"}, "PRODUCTION_ACCOUNT_ID"),
     ],
@@ -188,6 +191,23 @@ def test_a_new_email_subscription_is_not_applied_with_an_account_connected(tmp_p
     assert "Targets=none" in pipeline.output and pipeline.operations("execute-change-set") == []
 
 
+@pytest.mark.parametrize(
+    ("stage", "certificate", "accepted"), [("prepare", False, True), ("both", False, False), ("own", True, True)]
+)
+def test_both_and_own_are_planned_only_with_the_certificate_of_the_edge_stack(
+    tmp_path: Path, stage: str, certificate: bool, accepted: bool
+) -> None:
+    stacks = deployed()
+    stacks[EDGE]["certificate"] = certificate
+    pipeline = Pipeline(tmp_path, {"AddressStage": stage}, stacks=stacks, changes={APP: [change("Api")]})
+
+    assert (pipeline.run("plan").returncode == 0) is accepted, pipeline.output
+    if certificate:
+        passed = pipeline.state()["sets"][f"{APP}/{PLAN}"]["parameters"]
+        assert "SiteCertificateArn" in {item["ParameterKey"] for item in passed}
+    pipeline.assert_nothing_private()
+
+
 def test_config_json_of_a_closed_portal_has_three_fields_and_an_empty_client(tmp_path: Path) -> None:
     pipeline = Pipeline(tmp_path)
     values = {"LoginDomain": "demo.example", "Mode": "none"}
@@ -198,6 +218,9 @@ def test_config_json_of_a_closed_portal_has_three_fields_and_an_empty_client(tmp
 
     assert result.returncode == 0, pipeline.output
     assert json.loads(result.stdout) == {"login_domain": "demo.example", "client_id": "", "mode": "none"}
+
+    (tmp_path / "outputs.json").write_text(json.dumps([*outputs, {"OutputKey": "ClientId", "OutputValue": "demo"}]))
+    assert json.loads(pipeline.run("site_config", str(tmp_path / "outputs.json")).stdout)["client_id"] == "demo"
 
 
 def test_apply_takes_only_a_successful_run_of_the_head_of_main(tmp_path: Path) -> None:

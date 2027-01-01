@@ -68,6 +68,8 @@ else:
             print("null")
         else:
             outputs = [{"OutputKey": "DistributionId", "OutputValue": state["distribution"]}]
+            if stack.get("certificate"):
+                outputs.append({"OutputKey": "SiteCertificateArn", "OutputValue": ARN})
             print(json.dumps(outputs))
     elif operation == "create-change-set":
         passed = json.loads(Path(option("--parameters").removeprefix("file://")).read_text())

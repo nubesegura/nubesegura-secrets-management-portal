@@ -49,7 +49,7 @@ mask() {
   id="${INSTANCE_KEY_ARN:-}" && hide "${id##*/}"
   id="${SAML_METADATA_URL:-}" && hide "${id##*/}"
   # Needed only with their switch on, so they may be missing. An empty string is never masked.
-  for name in DEVELOP_ACCOUNT_ID PRODUCTION_ACCOUNT_ID; do
+  for name in ORGANIZATION_ID DEVELOP_ACCOUNT_ID PRODUCTION_ACCOUNT_ID; do
     [[ ! ${!name:-} =~ [[:space:]] ]] || die "The secret $name has a space or a line break"
     hide "${!name:-}"
   done
@@ -70,6 +70,7 @@ require_switches() {
   login="$(switch LoginEnabled)" || die "LoginEnabled is missing in parameters/org.json"
   targets="$(switch Targets)" || die "Targets is missing in parameters/org.json"
   [[ $login != true ]] || needed+=(SAML_METADATA_URL)
+  [[ $targets != practice ]] || needed+=(ORGANIZATION_ID)
   [[ $targets != develop* ]] || needed+=(DEVELOP_ACCOUNT_ID)
   [[ $targets != develop-and-production ]] || needed+=(PRODUCTION_ACCOUNT_ID)
   for name in "${needed[@]}"; do
@@ -131,8 +132,8 @@ parameters() { # parameters <app|edge> <CREATE|UPDATE>
     (with_entries(.value |= (if type == "array" then join(",") else tostring end))
       + ({AlertEmail: $ENV.ALERT_EMAIL, SamlMetadataUrl: $ENV.SAML_METADATA_URL,
           IdentityStoreId: $ENV.IDENTITY_STORE_ID, InstanceKeyArn: $ENV.INSTANCE_KEY_ARN, GroupIds: $ENV.GROUP_IDS,
-          DevelopAccountId: $ENV.DEVELOP_ACCOUNT_ID, ProductionAccountId: $ENV.PRODUCTION_ACCOUNT_ID,
-          DistributionId: $ENV.DISTRIBUTION_ID}
+          OrganizationId: $ENV.ORGANIZATION_ID, DevelopAccountId: $ENV.DEVELOP_ACCOUNT_ID, ProductionAccountId: $ENV.PRODUCTION_ACCOUNT_ID,
+          DistributionId: $ENV.DISTRIBUTION_ID, SiteCertificateArn: $ENV.SITE_CERTIFICATE_ARN}
           | with_entries(select((.value // "") != "")))) as $values
     | [$declared[] as $key
         | if $values[$key] then {ParameterKey: $key, ParameterValue: $values[$key]}
@@ -194,6 +195,26 @@ show_changes() { # show_changes <app|edge>
 
 output_of() { jq -r --arg key "$1" '(. // [])[] | select(.OutputKey == $key) | .OutputValue'; }
 
+# Absent is only: no edge stack, or no such output. Only the stages "none" and "prepare" go on without the certificate:
+# after them, the application stack would keep an old ARN, which NoEcho hides. A failed read stops the plan.
+export_site_certificate() {
+  local state outputs stage
+  SITE_CERTIFICATE_ARN=""
+  stage="$(switch AddressStage)" || die "AddressStage is missing in parameters/org.json"
+  state="$(stack_state edge)" || exit 1
+  if [[ $state != NONE && $state != REVIEW_IN_PROGRESS ]]; then
+    outputs="$(cfn edge describe-stacks --query 'Stacks[0].Outputs' --output json 2>"$RUNNER_TEMP/aws.log")" ||
+      die "The certificate of the site cannot be read"
+    SITE_CERTIFICATE_ARN="$(output_of SiteCertificateArn <<<"$outputs")"
+  fi
+  if [[ -n $SITE_CERTIFICATE_ARN ]]; then
+    echo "::add-mask::$SITE_CERTIFICATE_ARN"
+  elif [[ $stage != none && $stage != prepare ]]; then
+    die "The edge stack gives no certificate of the site: AddressStage must be prepare first"
+  fi
+  export SITE_CERTIFICATE_ARN
+}
+
 distribution_of_app() {
   jq -er '.[] | select(.OutputKey == "DistributionId") | .OutputValue' "$RUNNER_TEMP/outputs.json"
 }
@@ -204,6 +225,7 @@ plan() {
   cd "$ROOT"
   require_plan_id "$id"
   require_switches
+  export_site_certificate
   bucket="$(aws ssm get-parameter --name /addons/org/sam-artifacts/bucket-name --region "$APP_REGION" \
     --query Parameter.Value --output text 2>"$RUNNER_TEMP/aws.log")" ||
     die "The artifacts bucket of the accounts baseline cannot be read"
@@ -244,8 +266,11 @@ plan() {
     say "**Edge stack: FIRST DEPLOYMENT, not reviewable now.** It needs an output of the application stack. \`apply\`"
     say "creates its change set after the application stack and executes it at once. It holds these resources:"
     say ""
-    awk '/^[A-Za-z]/ {inside = /^Resources:/} inside && /^  [A-Za-z0-9]+:/ {sub(":.*", ""); name = $1}
-      inside && /^    Type:/ {print "- " name " (" $2 ")"}' templates/edge.yaml | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    awk '/^[A-Za-z]/ {inside = /^Resources:/}
+      inside && /^  [A-Za-z0-9]+:/ {sub(":.*", ""); name = $1; kind = ""}
+      inside && /^    Type:/ {kind = $2; print "- " name " (" kind ")"}
+      inside && /^    Condition:/ {print "  (only with " $2 ")"}' templates/edge.yaml |
+      tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
   else
     # It exists, so it only changes after a review.
     edge=none

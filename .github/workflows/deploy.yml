@@ -75,6 +75,7 @@ jobs:
           IDENTITY_STORE_ID: ${{ secrets.IDENTITY_STORE_ID }}
           INSTANCE_KEY_ARN: ${{ secrets.INSTANCE_KEY_ARN }}
           GROUP_IDS: ${{ secrets.GROUP_IDS }}
+          ORGANIZATION_ID: ${{ secrets.ORGANIZATION_ID }}
           DEVELOP_ACCOUNT_ID: ${{ secrets.DEVELOP_ACCOUNT_ID }}
           PRODUCTION_ACCOUNT_ID: ${{ secrets.PRODUCTION_ACCOUNT_ID }}
         run: |
@@ -83,6 +84,7 @@ jobs:
       - name: Check the values that the switches need
         env:
           SAML_METADATA_URL: ${{ secrets.SAML_METADATA_URL }}
+          ORGANIZATION_ID: ${{ secrets.ORGANIZATION_ID }}
           DEVELOP_ACCOUNT_ID: ${{ secrets.DEVELOP_ACCOUNT_ID }}
           PRODUCTION_ACCOUNT_ID: ${{ secrets.PRODUCTION_ACCOUNT_ID }}
         run: bash scripts/changesets.sh require_switches
@@ -122,6 +124,7 @@ jobs:
           IDENTITY_STORE_ID: ${{ secrets.IDENTITY_STORE_ID }}
           INSTANCE_KEY_ARN: ${{ secrets.INSTANCE_KEY_ARN }}
           GROUP_IDS: ${{ secrets.GROUP_IDS }}
+          ORGANIZATION_ID: ${{ secrets.ORGANIZATION_ID }}
           DEVELOP_ACCOUNT_ID: ${{ secrets.DEVELOP_ACCOUNT_ID }}
           PRODUCTION_ACCOUNT_ID: ${{ secrets.PRODUCTION_ACCOUNT_ID }}
         run: bash scripts/changesets.sh plan

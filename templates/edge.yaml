@@ -1,13 +1,24 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Secrets Management Portal, edge stack. Deployed in us-east-1 because the log delivery and the metrics of CloudFront
-  exist only there: access log of the distribution, download alarm and its alert topic.
+  exist only there: access log of the distribution, download alarm, its alert topic and the certificate of the own
+  address, which CloudFront takes only from there.
 
 Parameters:
   DistributionId:
     Type: String
     Description: ID of the distribution, output of the application stack
     AllowedPattern: "^E[A-Z0-9]+$"
+  SiteDomainName:
+    Type: String
+    Description: Own name of the portal. Changing it replaces the certificate; see the runbook.
+    AllowedPattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,}$"
+  AddressStage:
+    Type: String
+    Description: >-
+      Public switch. none: only the address of AWS. prepare: certificate and API name. both: the two addresses of the
+      site work. own: only the own address. Never skip a step, in either direction.
+    AllowedValues: [none, prepare, both, own]
   DownloadThresholdBytes:
     Type: Number
     Description: Bytes downloaded in 24 hours that raise the alarm. Raise it before normal use passes this value.
@@ -23,6 +34,9 @@ Rules:
     Assertions:
       - Assert: !Equals [!Ref "AWS::Region", us-east-1]
         AssertDescription: The log delivery and the metrics of CloudFront exist only in us-east-1
+
+Conditions:
+  HasSiteCertificate: !Not [!Equals [!Ref AddressStage, none]]
 
 Resources:
   AccessLogGroup:
@@ -107,7 +121,7 @@ Resources:
         - {Key: repo-name, Value: nubesegura-secrets-management-portal}
         - {Key: env-type, Value: org}
 
-  # Not encrypted: an alarm cannot publish with the AWS managed key and nothing confidential travels here.
+  # Alarms and budget notices only: nothing confidential travels here.
   AlertTopic:
     Type: AWS::SNS::Topic
     Properties:
@@ -179,3 +193,79 @@ Resources:
         - {Key: app-name, Value: secrets-management-portal}
         - {Key: repo-name, Value: nubesegura-secrets-management-portal}
         - {Key: env-type, Value: org}
+
+  # The stack waits for the validation record, which the DNS repository publishes first.
+  SiteCertificate:
+    Type: AWS::CertificateManager::Certificate
+    Condition: HasSiteCertificate
+    Properties:
+      DomainName: !Ref SiteDomainName
+      ValidationMethod: DNS
+      KeyAlgorithm: RSA_2048
+      Tags:
+        - {Key: Name, Value: acm-useast1-secretsportal-site-org}
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  SiteCertificateExpiry30Alarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasSiteCertificate
+    Properties:
+      AlarmName: alrm-useast1-secretsportal-site-cert-30-org
+      AlarmDescription: The certificate of the site expires in 30 days or less. Check its validation record.
+      Namespace: AWS/CertificateManager
+      MetricName: DaysToExpiry
+      Dimensions:
+        - Name: CertificateArn
+          Value: !Ref SiteCertificate
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 30
+      ComparisonOperator: LessThanOrEqualToThreshold
+      # The metric stops after the expiry: the alarm has to stay on.
+      TreatMissingData: ignore
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  SiteCertificateExpiry7Alarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasSiteCertificate
+    Properties:
+      AlarmName: alrm-useast1-secretsportal-site-cert-7-org
+      AlarmDescription: The certificate of the site expires in 7 days or less. Check its validation record.
+      Namespace: AWS/CertificateManager
+      MetricName: DaysToExpiry
+      Dimensions:
+        - Name: CertificateArn
+          Value: !Ref SiteCertificate
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 7
+      ComparisonOperator: LessThanOrEqualToThreshold
+      # The metric stops after the expiry: the alarm has to stay on.
+      TreatMissingData: ignore
+      AlarmActions:
+        - !Ref AlertTopic
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+Outputs:
+  SiteCertificateArn:
+    Condition: HasSiteCertificate
+    Description: Certificate of the own address, parameter of the application stack
+    Value: !Ref SiteCertificate

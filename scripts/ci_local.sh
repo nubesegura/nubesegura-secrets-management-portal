@@ -2,7 +2,9 @@
 # The checks of the CI. Usage: bash scripts/ci_local.sh [job]; without a job, all of them.
 # Jobs: lint types imports test frontend iac workflows. "versions" prints the toolchain versions.
 # A job skips only while the folder that it checks does not exist, and says so.
-# Python tools are pinned in requirements-dev.txt; a local .venv is used when it exists.
+# "package" builds what the deploy workflow publishes into dist/; it is not one of the checks.
+# Python tools are pinned in requirements-dev.txt; a local .venv is used when it exists. The deploy workflow installs
+# from the hash locks instead: .github/deploy/requirements.txt (tools) and src/backend/requirements.txt (functions).
 set -euo pipefail
 
 readonly PYTHON_VERSION="3.14"
@@ -90,11 +92,36 @@ job_frontend() {
     flutter analyze
     dart format --output=none --set-exit-if-changed .
     timeout 900 flutter test --coverage
-    # At least 85 % of the logic of the site (constitution 6).
-    awk -F: '/^SF:/{logic = $2 ~ /^lib\/(api|config|session)\//} logic && /^LF:/{all += $2} logic && /^LH:/{hit += $2}
+    # The encryption runs in Chrome; a page cannot read the shared case itself.
+    timeout 600 flutter test --platform chrome test/browser \
+      --dart-define=ENVELOPE_CASE="$(base64 -w0 ../../tests/cases/envelope.json)"
+    # At least 85 % of the logic of the site (constitution 6). The two files that need a
+    # browser (web_envelope, web_browser) are covered by the Chrome tests and not counted here.
+    awk -F: '/^SF:/{logic = $2 ~ /^lib\/(api|config|crypto|session)\//} logic && /^LF:/{all += $2} logic && /^LH:/{hit += $2}
       END {share = all ? 100 * hit / all : 0; printf "logic coverage: %.1f %%\n", share; exit share < 85}' coverage/lcov.info
     flutter build web --release --no-web-resources-cdn
   )
+}
+
+# Only what needs a build: the backend with its dependencies and the web build. Templates and parameters come from the
+# checkout of the job that deploys. It runs without AWS access or secrets.
+job_package() {
+  require_flutter
+  rm -rf dist
+  (
+    cd "$FRONTEND_DIR"
+    flutter pub get --enforce-lockfile
+    flutter build web --release --no-web-resources-cdn
+  )
+  # Not "sam build": it cannot install cryptography for arm64 from another architecture and keep the hashes. This is the
+  # pip command of AWS for a zip of Lambda, and every file is checked against src/backend/requirements.txt.
+  mkdir -p dist/src/backend dist/site
+  python -m pip install --quiet --require-hashes --only-binary :all: --implementation cp \
+    --python-version "$PYTHON_VERSION" --platform manylinux2014_aarch64 --platform manylinux_2_28_aarch64 \
+    --platform manylinux_2_34_aarch64 --target dist/src/backend -r "$BACKEND_DIR/requirements.txt"
+  cp -r "$BACKEND_DIR/secrets_portal" "$BACKEND_DIR/services" dist/src/backend/
+  find dist/src/backend -name __pycache__ -type d -prune -exec rm -rf {} +
+  cp -r "$FRONTEND_DIR/build/web/." dist/site/
 }
 
 job_iac() {
@@ -123,7 +150,7 @@ if (($# > 1)); then
   exit 2
 fi
 if (($# == 1)); then
-  if [[ " ${JOBS[*]} versions " != *" $1 "* ]]; then
+  if [[ " ${JOBS[*]} versions package " != *" $1 "* ]]; then
     echo "error: unknown job '$1' (jobs: ${JOBS[*]})" >&2
     exit 2
   fi

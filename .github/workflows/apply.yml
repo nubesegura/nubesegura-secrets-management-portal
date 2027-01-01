@@ -128,7 +128,8 @@ jobs:
             --content-type text/plain
           echo "Site published"
 
-      # Without a token: the site answers with its security headers and every route refuses.
+      # Without a token: the site answers with its security headers and every route refuses. In the stage "own" the
+      # execute-api address of the API must answer 403 or 404.
       - name: Smoke test
         run: |
           set -euo pipefail
@@ -159,3 +160,20 @@ jobs:
             --data '{}' "https://$domain/api/changes")"
           echo "POST /api/changes: $status"
           if [[ $status != 401 ]]; then echo "::error::POST /api/changes answered $status, expected 401"; exit 1; fi
+          stage="$(jq -er .AddressStage parameters/org.json)"
+          if [[ $stage != own ]]; then exit 0; fi
+          # Its ID is in no output. The address is not printed.
+          api="$(bash scripts/changesets.sh cfn app describe-stack-resource --logical-resource-id Api \
+            --query StackResourceDetail.PhysicalResourceId --output text 2>"$RUNNER_TEMP/smoke.log")" ||
+            { echo "::error::The API ID cannot be read"; exit 1; }
+          echo "::add-mask::$api"
+          # The closing takes a moment. Only 403 or 404 prove it: an open address can also answer 429 or 5xx.
+          for _ in {1..30}; do
+            status="$(curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' \
+              "https://$api.execute-api.us-east-2.amazonaws.com/api/session" || true)"
+            echo "GET execute-api /api/session: $status"
+            if [[ $status == 403 || $status == 404 ]]; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::The execute-api address of the API is not proven closed: last status $status"
+          exit 1
