@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
+import '../api/history_browser.dart';
 import '../api/load_controller.dart';
 import '../api/models.dart';
 import '../api/open_secret.dart';
@@ -12,6 +13,7 @@ import '../l10n/app_localizations.dart';
 import '../session/session.dart';
 import '../ui/change_screen.dart';
 import '../ui/dialogs.dart';
+import '../ui/history_screen.dart';
 import '../ui/message_view.dart';
 import '../ui/secrets_screen.dart';
 import 'app_theme.dart';
@@ -25,6 +27,7 @@ class PortalApp extends StatefulWidget {
     required this.session,
     required this.api,
     required this.seal,
+    this.clipboard = _noClipboard,
     this.guard = _noGuard,
     this.themeMode = ThemeMode.system,
   });
@@ -33,9 +36,11 @@ class PortalApp extends StatefulWidget {
   final ApiClient api;
   final Seal seal;
   final UnloadGuard guard;
+  final ClipboardBlock clipboard;
   final ThemeMode themeMode;
 
   static void _noGuard({required bool ask}) {}
+  static void _noClipboard({required bool block}) {}
 
   @override
   State<PortalApp> createState() => _PortalAppState();
@@ -45,6 +50,10 @@ class _PortalAppState extends State<PortalApp> {
   LoadController<SessionInfo>? _info;
   SecretsBrowser? _secrets;
   OpenSecret? _open;
+  HistoryBrowser? _history;
+
+  /// What the ended session has to say of a change.
+  PendingChange _change = PendingChange.none;
   GoRouter? _router;
   late final Timer _idle;
   late final AppLifecycleListener _lifecycle;
@@ -56,8 +65,13 @@ class _PortalAppState extends State<PortalApp> {
     super.initState();
     widget.session.addListener(_dropData);
     // A hidden tab may get no timer, so its return is checked too.
-    _idle = Timer.periodic(_idleCheck, (_) => widget.session.endIfExpired());
-    _lifecycle = AppLifecycleListener(onResume: widget.session.endIfExpired);
+    _idle = Timer.periodic(_idleCheck, (_) => _endIfIdle());
+    _lifecycle = AppLifecycleListener(onResume: _endIfIdle);
+  }
+
+  /// A change that is on its way is not cut off by time.
+  void _endIfIdle() {
+    if (widget.api.pending == PendingChange.none) widget.session.endIfExpired();
   }
 
   @override
@@ -69,16 +83,23 @@ class _PortalAppState extends State<PortalApp> {
     _info?.dispose();
     _secrets?.dispose();
     _open?.dispose();
+    _history?.dispose();
     super.dispose();
   }
 
   /// Without a session nothing of the server or of a form stays in memory.
   void _dropData() {
-    if (widget.session.phase == SessionPhase.signedIn) return;
+    if (widget.session.phase == SessionPhase.signedIn) {
+      _change = PendingChange.none;
+      return;
+    }
+    if (widget.api.pending != PendingChange.none) _change = widget.api.pending;
     final GoRouter? router = _router;
     final LoadController<SessionInfo>? info = _info;
     final SecretsBrowser? secrets = _secrets;
     final OpenSecret? open = _open;
+    final HistoryBrowser? history = _history;
+    _history = null;
     _router = null;
     _info = null;
     _secrets = null;
@@ -91,6 +112,7 @@ class _PortalAppState extends State<PortalApp> {
       info?.dispose();
       secrets?.dispose();
       open?.dispose();
+      history?.dispose();
     });
   }
 
@@ -123,20 +145,26 @@ class _PortalAppState extends State<PortalApp> {
       l10n.signIn,
       widget.session.signIn,
     );
+    // After a change that the end of the session cut.
+    String noted(String message) => switch (_change) {
+      PendingChange.none => message,
+      PendingChange.inFlight => '$message\n\n${l10n.changeMayBeApplied}',
+      PendingChange.refused => '$message\n\n${l10n.secretNotChanged}',
+    };
     return switch (widget.session.phase) {
       SessionPhase.signedOut => MessageView(
         icon: Icons.logout,
-        message: l10n.signedOutMessage,
+        message: noted(l10n.signedOutMessage),
         primary: signIn,
       ),
       SessionPhase.ended => MessageView(
         icon: Icons.lock_clock_outlined,
-        message: l10n.sessionEndedMessage,
+        message: noted(l10n.sessionEndedMessage),
         primary: signIn,
       ),
       SessionPhase.loginFailed => MessageView(
         icon: Icons.error_outline,
-        message: l10n.loginFailedMessage,
+        message: noted(l10n.loginFailedMessage),
         primary: signIn,
       ),
       // Starting, or leaving for the login or the logout.
@@ -158,13 +186,35 @@ class _PortalAppState extends State<PortalApp> {
     await widget.session.signOut();
   }
 
+  Widget _historyScreen(
+    BuildContext context,
+    LoadController<SessionInfo> info,
+    HistoryBrowser history,
+  ) {
+    return ListenableBuilder(
+      listenable: info,
+      builder: (BuildContext context, _) => switch (info.state) {
+        Loaded<SessionInfo>(:final SessionInfo data) => HistoryScreen(
+          browser: history,
+          accounts: data.accounts,
+          onOpen: () => context.go(recordPath),
+          onClose: () => context.go(historyPath),
+        ),
+        // The shell draws the rest.
+        _ => const SizedBox.shrink(),
+      },
+    );
+  }
+
   GoRouter _buildRouter() {
     final LoadController<SessionInfo> info = _info =
         LoadController<SessionInfo>(widget.api.info)..load();
     final SecretsBrowser secrets = _secrets = SecretsBrowser(widget.api);
     final OpenSecret open = _open = OpenSecret(widget.guard);
+    final HistoryBrowser history = _history = HistoryBrowser(widget.api);
     // The screen and the menu go until the access is read again.
     void readAccessAgain() {
+      history.forget();
       secrets.clear();
       info.load();
     }
@@ -184,7 +234,8 @@ class _PortalAppState extends State<PortalApp> {
         final LoadState<SessionInfo> loaded = info.state;
         final String path =
             loaded is Loaded<SessionInfo> &&
-                loaded.data.access == Access.auditor
+                loaded.data.access == Access.auditor &&
+                !state.uri.path.startsWith(historyPath)
             ? historyPath
             : state.uri.path;
         return '${state.uri}' == path ? null : path;
@@ -238,29 +289,40 @@ class _PortalAppState extends State<PortalApp> {
                     open: open,
                     seal: widget.seal,
                     onAccessRefused: readAccessAgain,
+                    clipboard: widget.clipboard,
                     onBack: () => context.go(secretsPath),
                     onHistory: () => context.go(historyPath),
                   ),
                 ),
               ],
             ),
-            GoRoute(path: historyPath, builder: (_, _) => const _NotBuilt()),
+            GoRoute(
+              path: historyPath,
+              // Entering it again asks for the records of now.
+              onExit: (_, _) {
+                history.forget();
+                return true;
+              },
+              builder: (BuildContext context, _) =>
+                  _historyScreen(context, info, history),
+              routes: <RouteBase>[
+                GoRoute(
+                  path: 'record',
+                  redirect: (_, _) =>
+                      history.selected == null ? historyPath : null,
+                  onExit: (_, _) {
+                    history.open(null);
+                    return true;
+                  },
+                  pageBuilder: (BuildContext context, _) => NoTransitionPage(
+                    child: _historyScreen(context, info, history),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ],
-    );
-  }
-}
-
-/// The place of a screen that this version does not have yet.
-class _NotBuilt extends StatelessWidget {
-  const _NotBuilt();
-
-  @override
-  Widget build(BuildContext context) {
-    return MessageView(
-      icon: Icons.construction_outlined,
-      message: AppLocalizations.of(context).pageNotAvailableMessage,
     );
   }
 }

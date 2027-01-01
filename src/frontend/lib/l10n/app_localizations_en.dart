@@ -50,9 +50,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accessNotVerifiedMessage => 'Your access could not be verified.';
 
   @override
-  String get pageNotAvailableMessage => 'This page is not available yet.';
-
-  @override
   String get tooManyRequests => 'Too many requests. Try again in a moment.';
 
   @override
@@ -310,4 +307,130 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get causeNotRecorded =>
       'The attempt could not be recorded, so nothing changed.';
+
+  @override
+  String get filters => 'Filters';
+
+  @override
+  String filtersActive(int count) {
+    return 'Filters ($count)';
+  }
+
+  @override
+  String get dates => 'Dates';
+
+  @override
+  String dateRange(String from, String to) {
+    return '$from to $to';
+  }
+
+  @override
+  String get allValues => 'All';
+
+  @override
+  String get secretFilter => 'Secret';
+
+  @override
+  String get personFilter => 'Person';
+
+  @override
+  String get resultFilter => 'Result';
+
+  @override
+  String get clear => 'Clear';
+
+  @override
+  String get done => 'Done';
+
+  @override
+  String get resultChangedWord => 'Changed';
+
+  @override
+  String get resultFailedWord => 'Failed';
+
+  @override
+  String get resultRejectedWord => 'Rejected';
+
+  @override
+  String get resultUnknownWord => 'Unknown';
+
+  @override
+  String get columnWhen => 'When';
+
+  @override
+  String get loadOlder => 'Load older records';
+
+  @override
+  String searchedBack(String date) {
+    return 'Searched back to $date. There may be older records.';
+  }
+
+  @override
+  String get historyEmpty => 'There are no changes yet';
+
+  @override
+  String get historyNoMatches => 'No records match. Clear the filters.';
+
+  @override
+  String get historyNotAvailable => 'The history cannot be read now.';
+
+  @override
+  String get recordTitle => 'Record';
+
+  @override
+  String get close => 'Close';
+
+  @override
+  String get recordPerson => 'Person';
+
+  @override
+  String get recordNumber => 'Record number';
+
+  @override
+  String get notRead => 'Not read';
+
+  @override
+  String get noticeSent => 'Notice sent';
+
+  @override
+  String get noticeNotConfirmed => 'The email notice is not confirmed';
+
+  @override
+  String get recordNotAllowed => 'The user could not change secrets.';
+
+  @override
+  String get recordAccessNotVerified =>
+      'The access of the user could not be verified.';
+
+  @override
+  String get recordKeyChanged =>
+      'The encryption key of the portal had changed.';
+
+  @override
+  String get recordChangedMeanwhile =>
+      'The secret changed after the person opened it.';
+
+  @override
+  String get recordRepeatedId => 'The request had already been used.';
+
+  @override
+  String get causeNotConfirmed => 'The write could not be confirmed.';
+
+  @override
+  String get causeInProgress => 'The attempt was still running.';
+
+  @override
+  String get causeResultNotRecorded => 'The result could not be recorded.';
+
+  @override
+  String causeOther(String code) {
+    return 'Other cause: $code';
+  }
+
+  @override
+  String get recordKeyNotFound => 'That key does not exist in this secret.';
+
+  @override
+  String get changeMayBeApplied =>
+      'The last change may or may not have been applied. Check the history before you try again.';
 }

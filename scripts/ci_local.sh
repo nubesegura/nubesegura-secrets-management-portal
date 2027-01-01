@@ -94,7 +94,8 @@ job_frontend() {
     timeout 900 flutter test --coverage
     # The encryption runs in Chrome; a page cannot read the shared case itself.
     timeout 600 flutter test --platform chrome test/browser \
-      --dart-define=ENVELOPE_CASE="$(base64 -w0 ../../tests/cases/envelope.json)"
+      --dart-define=ENVELOPE_CASE="$(base64 -w0 ../../tests/cases/envelope.json)" \
+      --dart-define=CHANGE_CASES="$(base64 -w0 ../../tests/cases/changes.json)"
     # At least 85 % of the logic of the site (constitution 6). The two files that need a
     # browser (web_envelope, web_browser) are covered by the Chrome tests and not counted here.
     awk -F: '/^SF:/{logic = $2 ~ /^lib\/(api|config|crypto|session)\//} logic && /^LF:/{all += $2} logic && /^LH:/{hit += $2}

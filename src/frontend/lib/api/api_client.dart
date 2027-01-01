@@ -12,6 +12,7 @@ enum ApiFailureKind {
   accessNotVerified,
   accountNotAvailable,
   secretNotAvailable,
+  historyNotAvailable,
   unexpected,
 }
 
@@ -20,6 +21,17 @@ class ApiFailure implements Exception {
 
   final ApiFailureKind kind;
   final String? reference;
+}
+
+/// Where the last change stands when the session ends.
+enum PendingChange {
+  none,
+
+  /// Sent, without an answer: it may be applied.
+  inFlight,
+
+  /// Refused before it was looked at.
+  refused,
 }
 
 /// Calls to the API of the same origin, with the ID token as bearer.
@@ -34,6 +46,10 @@ class ApiClient {
 
   final Session session;
   final http.Client client;
+
+  /// Read when the session ends while [change] runs.
+  PendingChange get pending => _pending;
+  PendingChange _pending = PendingChange.none;
 
   /// Called when a route other than the session refuses the access.
   void Function()? onAccessRefused;
@@ -52,22 +68,39 @@ class ApiClient {
     query: <String, String>{'account': account, 'secret': secret},
   );
 
+  Future<HistoryPage> history(Map<String, String> query) => _get(
+    '/api/history',
+    HistoryPage.fromJson,
+    query: query.isEmpty ? null : query,
+  );
+
   /// Sends one change. Without an answer the same body goes once more; after
   /// that, what happened is unknown.
   Future<ChangeOutcome> change(Envelope envelope, String changeId) async {
+    try {
+      return await _change(envelope, changeId);
+    } finally {
+      _pending = PendingChange.none;
+    }
+  }
+
+  Future<ChangeOutcome> _change(Envelope envelope, String changeId) async {
     final Uri url = _url('/api/changes');
     final String body = jsonEncode(envelope.toJson());
     for (final bool first in <bool>[true, false]) {
       if (!first) await Future<void>.delayed(retryWait);
       final String token;
       try {
-        token = await session.idToken();
+        // A repeat that cannot renew ends here and does not leave the page,
+        // so the person reads that the change may be applied.
+        token = await session.idToken(unattended: !first);
       } on SessionUnavailable {
         return first
             ? const ChangeOutcome.notChanged(null)
             : const ChangeOutcome.unknown();
       }
       http.Response? response;
+      _pending = PendingChange.inFlight;
       try {
         response = await client
             .post(
@@ -83,7 +116,11 @@ class ApiClient {
         response = null;
       }
       if (session.phase != SessionPhase.signedIn) throw const SessionEnded();
-      if (first && response?.statusCode == 401) _rejected();
+      if (first && response?.statusCode == 401) {
+        _pending = PendingChange.refused;
+        session.expire();
+        throw const SessionEnded();
+      }
       final ChangeOutcome? outcome = _outcome(response, changeId, first: first);
       if (outcome != null) return outcome;
     }
@@ -225,6 +262,9 @@ class ApiClient {
           ),
           'secret_not_available' => const ApiFailure(
             ApiFailureKind.secretNotAvailable,
+          ),
+          'history_not_available' => const ApiFailure(
+            ApiFailureKind.historyNotAvailable,
           ),
           _ => ApiFailure(ApiFailureKind.unexpected, reference: ref),
         };

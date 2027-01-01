@@ -8,6 +8,8 @@ const String loginFailedPath = '/login-failed';
 /// Only the destinations of the menu are kept, so nothing about a secret or a
 /// filter of the history is.
 String safeReturnPath(String fragment) =>
-    fragment == historyPath || fragment.startsWith('$historyPath?')
+    fragment == historyPath ||
+        fragment.startsWith('$historyPath?') ||
+        fragment.startsWith('$historyPath/')
     ? historyPath
     : secretsPath;

@@ -74,6 +74,10 @@ void main() {
       ];
     await chooseAccount(tester, 'Demo development');
     expect(find.textContaining('The list is partial.'), findsOneWidget);
+    h.secrets = <Map<String, Object?>>[];
+    await chooseAccount(tester);
+    expect(find.textContaining('The list is partial.'), findsOneWidget);
+    expect(find.text('No secrets match your search.'), findsNothing);
   });
 
   testWidgets('an account that does not answer is not an empty list', (

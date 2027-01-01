@@ -48,7 +48,15 @@ String? causeText(AppLocalizations l10n, String? cause) => switch (cause) {
 
 /// A request that failed, with the way to try it again.
 class FailureView extends StatelessWidget {
-  const FailureView({super.key, required this.failure, required this.onRetry});
+  const FailureView({
+    super.key,
+    required this.failure,
+    required this.onRetry,
+    this.retryRefused = false,
+  });
+
+  /// Also offers to try again after a refusal of access.
+  final bool retryRefused;
 
   final ApiFailure failure;
   final VoidCallback onRetry;
@@ -63,12 +71,13 @@ class FailureView extends StatelessWidget {
       ApiFailureKind.accessNotVerified => l10n.accessNotVerifiedMessage,
       ApiFailureKind.accountNotAvailable => l10n.accountNotAvailable,
       ApiFailureKind.secretNotAvailable => l10n.secretNotAvailable,
+      ApiFailureKind.historyNotAvailable => l10n.historyNotAvailable,
       ApiFailureKind.unexpected when reference != null =>
         l10n.unexpectedErrorReference(reference),
       ApiFailureKind.unexpected => l10n.unexpectedError,
     };
     final bool again =
-        failure.kind != ApiFailureKind.forbidden &&
+        (retryRefused || failure.kind != ApiFailureKind.forbidden) &&
         failure.kind != ApiFailureKind.secretNotAvailable;
     return MessageView(
       icon: Icons.error_outline,

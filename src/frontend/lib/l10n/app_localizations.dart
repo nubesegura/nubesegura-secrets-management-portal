@@ -172,12 +172,6 @@ abstract class AppLocalizations {
   /// **'Your access could not be verified.'**
   String get accessNotVerifiedMessage;
 
-  /// No description provided for @pageNotAvailableMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'This page is not available yet.'**
-  String get pageNotAvailableMessage;
-
   /// No description provided for @tooManyRequests.
   ///
   /// In en, this message translates to:
@@ -651,6 +645,234 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The attempt could not be recorded, so nothing changed.'**
   String get causeNotRecorded;
+
+  /// No description provided for @filters.
+  ///
+  /// In en, this message translates to:
+  /// **'Filters'**
+  String get filters;
+
+  /// No description provided for @filtersActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Filters ({count})'**
+  String filtersActive(int count);
+
+  /// No description provided for @dates.
+  ///
+  /// In en, this message translates to:
+  /// **'Dates'**
+  String get dates;
+
+  /// No description provided for @dateRange.
+  ///
+  /// In en, this message translates to:
+  /// **'{from} to {to}'**
+  String dateRange(String from, String to);
+
+  /// No description provided for @allValues.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get allValues;
+
+  /// No description provided for @secretFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Secret'**
+  String get secretFilter;
+
+  /// No description provided for @personFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Person'**
+  String get personFilter;
+
+  /// No description provided for @resultFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Result'**
+  String get resultFilter;
+
+  /// No description provided for @clear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get clear;
+
+  /// No description provided for @done.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get done;
+
+  /// No description provided for @resultChangedWord.
+  ///
+  /// In en, this message translates to:
+  /// **'Changed'**
+  String get resultChangedWord;
+
+  /// No description provided for @resultFailedWord.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get resultFailedWord;
+
+  /// No description provided for @resultRejectedWord.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected'**
+  String get resultRejectedWord;
+
+  /// No description provided for @resultUnknownWord.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown'**
+  String get resultUnknownWord;
+
+  /// No description provided for @columnWhen.
+  ///
+  /// In en, this message translates to:
+  /// **'When'**
+  String get columnWhen;
+
+  /// No description provided for @loadOlder.
+  ///
+  /// In en, this message translates to:
+  /// **'Load older records'**
+  String get loadOlder;
+
+  /// No description provided for @searchedBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Searched back to {date}. There may be older records.'**
+  String searchedBack(String date);
+
+  /// No description provided for @historyEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'There are no changes yet'**
+  String get historyEmpty;
+
+  /// No description provided for @historyNoMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No records match. Clear the filters.'**
+  String get historyNoMatches;
+
+  /// No description provided for @historyNotAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The history cannot be read now.'**
+  String get historyNotAvailable;
+
+  /// No description provided for @recordTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Record'**
+  String get recordTitle;
+
+  /// No description provided for @close.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get close;
+
+  /// No description provided for @recordPerson.
+  ///
+  /// In en, this message translates to:
+  /// **'Person'**
+  String get recordPerson;
+
+  /// No description provided for @recordNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Record number'**
+  String get recordNumber;
+
+  /// No description provided for @notRead.
+  ///
+  /// In en, this message translates to:
+  /// **'Not read'**
+  String get notRead;
+
+  /// No description provided for @noticeSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Notice sent'**
+  String get noticeSent;
+
+  /// No description provided for @noticeNotConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'The email notice is not confirmed'**
+  String get noticeNotConfirmed;
+
+  /// No description provided for @recordNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'The user could not change secrets.'**
+  String get recordNotAllowed;
+
+  /// No description provided for @recordAccessNotVerified.
+  ///
+  /// In en, this message translates to:
+  /// **'The access of the user could not be verified.'**
+  String get recordAccessNotVerified;
+
+  /// No description provided for @recordKeyChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The encryption key of the portal had changed.'**
+  String get recordKeyChanged;
+
+  /// No description provided for @recordChangedMeanwhile.
+  ///
+  /// In en, this message translates to:
+  /// **'The secret changed after the person opened it.'**
+  String get recordChangedMeanwhile;
+
+  /// No description provided for @recordRepeatedId.
+  ///
+  /// In en, this message translates to:
+  /// **'The request had already been used.'**
+  String get recordRepeatedId;
+
+  /// No description provided for @causeNotConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'The write could not be confirmed.'**
+  String get causeNotConfirmed;
+
+  /// No description provided for @causeInProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'The attempt was still running.'**
+  String get causeInProgress;
+
+  /// No description provided for @causeResultNotRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'The result could not be recorded.'**
+  String get causeResultNotRecorded;
+
+  /// No description provided for @causeOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other cause: {code}'**
+  String causeOther(String code);
+
+  /// No description provided for @recordKeyNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'That key does not exist in this secret.'**
+  String get recordKeyNotFound;
+
+  /// No description provided for @changeMayBeApplied.
+  ///
+  /// In en, this message translates to:
+  /// **'The last change may or may not have been applied. Check the history before you try again.'**
+  String get changeMayBeApplied;
 }
 
 class _AppLocalizationsDelegate

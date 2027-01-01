@@ -193,3 +193,118 @@ class ChangeOutcome {
   /// The server refused the access, which has to be read again.
   final bool checkAccess;
 }
+
+enum RecordResult { changed, failed, rejected, unknown }
+
+enum Notice { sent, failed, notConfirmed }
+
+/// One attempt, as the history tells it. What could not be read is null.
+class HistoryRecord {
+  const HistoryRecord({
+    required this.changeId,
+    required this.time,
+    required this.userName,
+    required this.account,
+    required this.environment,
+    required this.secret,
+    required this.way,
+    required this.keyName,
+    required this.reason,
+    required this.result,
+    required this.cause,
+    required this.notice,
+    required this.practice,
+  });
+
+  factory HistoryRecord.fromJson(Object? json) {
+    if (json
+        case {
+              'change_id': final String changeId,
+              'time': final String time,
+              'user_name': final String userName,
+              'account': final String? account,
+              'environment': final String? environment,
+              'secret': final String? secret,
+              'way': final String? way,
+              'key_name': final String? keyName,
+              'reason': final String? reason,
+              'cause': final String? cause,
+              'notice': final String notice,
+              'practice': final bool practice,
+            } &&
+            final Map<String, Object?> fields) {
+      return HistoryRecord(
+        changeId: changeId,
+        time: DateTime.parse(time),
+        userName: userName,
+        account: account,
+        environment: environment == null
+            ? null
+            : _named(Environment.values, environment),
+        secret: secret,
+        way: way,
+        keyName: keyName,
+        reason: reason,
+        // A result that is missing is never taken as a change.
+        result:
+            RecordResult.values.asNameMap()[fields['result']] ??
+            RecordResult.unknown,
+        cause: cause,
+        notice: switch (notice) {
+          'sent' => Notice.sent,
+          'failed' => Notice.failed,
+          _ => Notice.notConfirmed,
+        },
+        practice: practice,
+      );
+    }
+    _invalid();
+  }
+
+  final String changeId;
+  final DateTime time;
+  final String userName;
+
+  /// The slug of the account.
+  final String? account;
+  final Environment? environment;
+  final String? secret;
+  final String? way;
+  final String? keyName;
+
+  /// Written by a person: plain text only.
+  final String? reason;
+  final RecordResult result;
+  final String? cause;
+  final Notice notice;
+  final bool practice;
+}
+
+/// A page of `GET /api/history`.
+class HistoryPage {
+  const HistoryPage(this.records, this.searchedUntil, this.next);
+
+  factory HistoryPage.fromJson(Object? json) => switch (json) {
+    {
+      'records': final List<Object?> records,
+      'searched_until': final String searchedUntil,
+      'next': final String? next,
+    } =>
+      HistoryPage(
+        <HistoryRecord>[
+          for (final Object? r in records) HistoryRecord.fromJson(r),
+        ],
+        DateTime.parse(searchedUntil),
+        next,
+      ),
+    _ => _invalid(),
+  };
+
+  final List<HistoryRecord> records;
+
+  /// How far back this page looked.
+  final DateTime searchedUntil;
+
+  /// Null is the only sign of the end.
+  final String? next;
+}

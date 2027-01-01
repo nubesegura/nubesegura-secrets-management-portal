@@ -22,6 +22,23 @@ typedef Seal = Future<Envelope> Function({
   required String publicKey,
 });
 
+/// Keeps the browser from copying the focused field, see `blockClipboard`.
+typedef ClipboardBlock = void Function({required bool block});
+
+/// What was reviewed, and is sent as it was.
+typedef _Change = ({
+  ChangeWay way,
+  String? keyName,
+  String reason,
+  String value,
+});
+
+/// The only actions of the menu of a hidden value.
+const List<ContextMenuButtonType> _safeWhileHidden = <ContextMenuButtonType>[
+  ContextMenuButtonType.paste,
+  ContextMenuButtonType.selectAll,
+];
+
 /// The form of a new value and, once sent, its result.
 class ChangeScreen extends StatefulWidget {
   const ChangeScreen({
@@ -30,6 +47,7 @@ class ChangeScreen extends StatefulWidget {
     required this.open,
     required this.seal,
     required this.onAccessRefused,
+    required this.clipboard,
     required this.onBack,
     required this.onHistory,
   });
@@ -38,6 +56,7 @@ class ChangeScreen extends StatefulWidget {
   final OpenSecret open;
   final Seal seal;
   final VoidCallback onAccessRefused;
+  final ClipboardBlock clipboard;
   final VoidCallback onBack;
   final VoidCallback onHistory;
 
@@ -56,6 +75,9 @@ class _ChangeScreenState extends State<ChangeScreen> {
   final MaskedController _value = MaskedController();
   final TextEditingController _keyName = TextEditingController();
   final TextEditingController _reason = TextEditingController();
+  final FocusNode _keyFocus = FocusNode();
+  final FocusNode _valueFocus = FocusNode();
+  final FocusNode _reasonFocus = FocusNode();
   ChangeWay _way = ChangeWay.text;
 
   /// The errors are shown once a review was asked.
@@ -74,16 +96,24 @@ class _ChangeScreenState extends State<ChangeScreen> {
     ]) {
       field.addListener(_written);
     }
+    _valueFocus.addListener(_guardValue);
   }
+
+  void _guardValue() =>
+      widget.clipboard(block: _valueFocus.hasFocus && _value.hidden);
 
   @override
   void dispose() {
+    widget.clipboard(block: false);
     // Nothing written outlives the screen.
     _value
       ..clear()
       ..dispose();
     _keyName.dispose();
     _reason.dispose();
+    _keyFocus.dispose();
+    _valueFocus.dispose();
+    _reasonFocus.dispose();
     _form.dispose();
     // Last: clearing the value is a change that the listeners hear.
     widget.open.written(false);
@@ -121,7 +151,24 @@ class _ChangeScreenState extends State<ChangeScreen> {
       _checked = true;
       _cannotEncrypt = false;
     });
-    if (!_valid) return;
+    if (!_valid) {
+      // To the first field that is wrong.
+      if (_way == ChangeWay.key &&
+          (_keyName.text.isEmpty || !isWellFormed(_keyName.text))) {
+        _keyFocus.requestFocus();
+      } else if (valueProblem(_way, _value.text) != null) {
+        _valueFocus.requestFocus();
+      } else {
+        _reasonFocus.requestFocus();
+      }
+      return;
+    }
+    final _Change change = (
+      way: _way,
+      keyName: _way == ChangeWay.key ? _keyName.text : null,
+      reason: _reason.text,
+      value: _value.text,
+    );
     final AppLocalizations l10n = AppLocalizations.of(context);
     widget.open.locked = true;
     final (ChangeOutcome?,)? sent = await showDialog<(ChangeOutcome?,)?>(
@@ -134,13 +181,13 @@ class _ChangeScreenState extends State<ChangeScreen> {
           name: _account.name,
         ),
         secret: _item.name,
-        way: switch (_way) {
+        way: switch (change.way) {
           ChangeWay.text => l10n.wayText,
           ChangeWay.json => l10n.wayJson,
-          ChangeWay.key => l10n.oneKeyOf(_keyName.text),
+          ChangeWay.key => l10n.oneKeyOf(change.keyName!),
         },
-        reason: _reason.text,
-        onSend: () => _send(form),
+        reason: change.reason,
+        onSend: () => _send(form, change),
       ),
     );
     widget.open.locked = false;
@@ -158,37 +205,48 @@ class _ChangeScreenState extends State<ChangeScreen> {
 
   /// The outcome, or nothing inside the record when the browser cannot
   /// encrypt. When the session ends the screen is gone and nothing is said.
-  Future<(ChangeOutcome?,)?> _send(SecretForm form) async {
+  Future<(ChangeOutcome?,)?> _send(SecretForm form, _Change change) async {
+    final String changeId = newChangeId();
+    final Envelope envelope;
     try {
-      final String changeId = newChangeId();
+      // The form must be the one of the secret that was opened.
+      if (form.secret != _item.secret) throw const FormatException('secret');
       // Renews the token when it is about to expire.
       await widget.api.session.idToken();
       if (!mounted) return null;
-      final Envelope envelope = await widget.seal(
+      envelope = await widget.seal(
         context: ChangeContext(
           changeId: changeId,
           user: widget.api.session.subject,
           account: _account.slug,
           secret: form.secret,
-          way: _way,
-          keyName: _way == ChangeWay.key ? _keyName.text : null,
+          way: change.way,
+          keyName: change.keyName,
           expectedVersion: form.expectedVersion,
-          reason: _reason.text,
+          reason: change.reason,
           keyId: form.keyId,
         ).toText(),
-        value: _value.text,
+        value: change.value,
         publicKey: form.publicKey,
       );
-      if (!mounted) return null;
-      _value.clear();
-      return (await widget.api.change(envelope, changeId),);
     } on CannotEncrypt {
       return (null,);
     } on SessionEnded {
       return null;
     } on Exception {
       // Before the request: nothing was sent.
+      if (mounted) _value.clear();
       return (const ChangeOutcome.notChanged(null),);
+    }
+    if (!mounted) return null;
+    _value.clear();
+    try {
+      return (await widget.api.change(envelope, changeId),);
+    } on SessionEnded {
+      return null;
+    } on Exception {
+      // It may have left the page.
+      return (const ChangeOutcome.unknown(),);
     }
   }
 
@@ -270,6 +328,7 @@ class _ChangeScreenState extends State<ChangeScreen> {
                 TextField(
                   key: const ValueKey<String>('key name'),
                   controller: _keyName,
+                  focusNode: _keyFocus,
                   autocorrect: false,
                   enableSuggestions: false,
                   decoration: InputDecoration(
@@ -287,42 +346,69 @@ class _ChangeScreenState extends State<ChangeScreen> {
                 ),
                 gap,
               ],
-              TextField(
-                key: const ValueKey<String>('value'),
-                controller: _value,
-                minLines: _way == ChangeWay.key ? 1 : 4,
-                maxLines: _way == ChangeWay.key ? 1 : 10,
-                autocorrect: false,
-                enableSuggestions: false,
-                enableIMEPersonalizedLearning: false,
-                smartDashesType: SmartDashesType.disabled,
-                smartQuotesType: SmartQuotesType.disabled,
-                spellCheckConfiguration:
-                    const SpellCheckConfiguration.disabled(),
-                autofillHints: null,
-                decoration: InputDecoration(
-                  labelText: l10n.newValue,
-                  alignLabelWithHint: true,
-                  border: const OutlineInputBorder(),
-                  errorMaxLines: 3,
-                  errorText: _checked ? _valueError(l10n) : null,
-                  suffixIcon: IconButton(
-                    tooltip: _value.hidden ? l10n.showValue : l10n.hideValue,
-                    icon: Icon(
-                      _value.hidden
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
+              Actions(
+                // Copy and cut, also by keyboard, do nothing while hidden.
+                actions: <Type, Action<Intent>>{
+                  if (_value.hidden)
+                    CopySelectionTextIntent:
+                        CallbackAction<CopySelectionTextIntent>(
+                          onInvoke: (_) => null,
+                        ),
+                },
+                child: TextField(
+                  key: const ValueKey<String>('value'),
+                  controller: _value,
+                  focusNode: _valueFocus,
+                  // Dots hide the value; copying would still give it.
+                  contextMenuBuilder:
+                      (BuildContext context, EditableTextState state) =>
+                          AdaptiveTextSelectionToolbar.buttonItems(
+                            anchors: state.contextMenuAnchors,
+                            buttonItems: <ContextMenuButtonItem>[
+                              for (final ContextMenuButtonItem item
+                                  in state.contextMenuButtonItems)
+                                if (!_value.hidden ||
+                                    _safeWhileHidden.contains(item.type))
+                                  item,
+                            ],
+                          ),
+                  minLines: _way == ChangeWay.key ? 1 : 4,
+                  maxLines: _way == ChangeWay.key ? 1 : 10,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  enableIMEPersonalizedLearning: false,
+                  smartDashesType: SmartDashesType.disabled,
+                  smartQuotesType: SmartQuotesType.disabled,
+                  spellCheckConfiguration:
+                      const SpellCheckConfiguration.disabled(),
+                  autofillHints: null,
+                  decoration: InputDecoration(
+                    labelText: l10n.newValue,
+                    alignLabelWithHint: true,
+                    border: const OutlineInputBorder(),
+                    errorMaxLines: 3,
+                    errorText: _checked ? _valueError(l10n) : null,
+                    suffixIcon: IconButton(
+                      tooltip: _value.hidden ? l10n.showValue : l10n.hideValue,
+                      icon: Icon(
+                        _value.hidden
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                      onPressed: () {
+                        setState(() => _value.hidden = !_value.hidden);
+                        _guardValue();
+                      },
                     ),
-                    onPressed: () =>
-                        setState(() => _value.hidden = !_value.hidden),
                   ),
+                  onChanged: (_) => setState(() {}),
                 ),
-                onChanged: (_) => setState(() {}),
               ),
               gap,
               TextField(
                 key: const ValueKey<String>('reason'),
                 controller: _reason,
+                focusNode: _reasonFocus,
                 minLines: 2,
                 maxLines: 4,
                 decoration: InputDecoration(

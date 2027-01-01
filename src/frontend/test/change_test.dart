@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:secrets_portal/api/api_client.dart';
+import 'package:secrets_portal/session/session.dart';
 
 import 'support/fakes.dart';
 import 'support/screens.dart';
@@ -102,6 +106,16 @@ void main() {
     expect(h.to('/api/secrets'), hasLength(2));
   });
 
+  testWidgets('the result leads to the history', (WidgetTester tester) async {
+    final Harness h = await written(tester);
+    await send(tester);
+    await tapText(tester, 'View in history');
+
+    expect(h.to('/api/history'), hasLength(1));
+    expect(find.text('Filters'), findsOneWidget);
+    expect(find.text('Rejected'), findsOneWidget);
+  });
+
   testWidgets('without an answer the same body goes once more, then unknown', (
     WidgetTester tester,
   ) async {
@@ -182,6 +196,242 @@ void main() {
 
     expect(find.textContaining('broken character'), findsOneWidget);
     expect(h.sealed, isEmpty);
+  });
+
+  final Map<String, Future<http.Response> Function(String)> unreadable =
+      <String, Future<http.Response> Function(String)>{
+        'a stored "unknown"': Harness.result('unknown', cause: 'not_confirmed'),
+        'a result that is not known': Harness.result('done'),
+        'the answer of another change': (_) =>
+            Harness.result('changed')('00000000-0000-4000-8000-0000000000ff'),
+      };
+  for (final MapEntry<String, Future<http.Response> Function(String)> c
+      in unreadable.entries) {
+    testWidgets('${c.key} is shown as unknown', (WidgetTester tester) async {
+      final Harness h = Harness()..answers.add(c.value);
+      await written(tester, h);
+      await send(tester);
+
+      expect(find.text(unknown), findsOneWidget);
+    });
+  }
+
+  testWidgets('a change still running is asked for once more', (
+    WidgetTester tester,
+  ) async {
+    final Harness h = Harness()
+      ..answers.add(Harness.result('unknown', cause: 'in_progress'));
+    await written(tester, h);
+    await send(tester);
+    await tester.pump(ApiClient.retryWait);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Secret changed'), findsOneWidget);
+    expect(h.to('/api/changes'), hasLength(2));
+  });
+
+  for (final int status in <int>[400, 413, 429]) {
+    testWidgets('a $status to the repeated request proves nothing', (
+      WidgetTester tester,
+    ) async {
+      final Harness h = Harness()
+        ..answers.addAll(<Future<http.Response> Function(String)>[
+          (_) async => http.Response('', 504),
+          (_) async => http.Response('', status),
+        ]);
+      await written(tester, h);
+      await send(tester);
+      await tester.pump(ApiClient.retryWait);
+      await tester.pumpAndSettle();
+
+      expect(find.text(unknown), findsOneWidget);
+    });
+  }
+
+  testWidgets('a session that cannot be renewed to repeat is unknown', (
+    WidgetTester tester,
+  ) async {
+    final Harness h = Harness();
+    h.answers.add((_) async {
+      h
+        ..now = h.now.add(const Duration(minutes: 5))
+        ..refreshStatus = 503;
+      throw http.ClientException('lost');
+    });
+    await written(tester, h);
+    await send(tester);
+    await tester.pump(ApiClient.retryWait);
+    await tester.pumpAndSettle();
+
+    expect(find.text(unknown), findsOneWidget);
+    expect(h.to('/api/changes'), hasLength(1));
+  });
+
+  /// Leaves the change sent and without an answer.
+  Future<(Harness, Completer<http.Response>)> held(WidgetTester tester) async {
+    final Completer<http.Response> answer = Completer<http.Response>();
+    final Harness h = Harness()..answers.add((_) => answer.future);
+    await written(tester, h);
+    await tapText(tester, 'Review change');
+    await tester.tap(find.text('Change secret'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    return (h, answer);
+  }
+
+  testWidgets('nothing leaves the review while it is sending', (
+    WidgetTester tester,
+  ) async {
+    final (Harness h, Completer<http.Response> answer) = await held(tester);
+    final GoRouter router = GoRouter.of(
+      tester.element(find.text('Change this secret?')),
+    );
+
+    await tester.binding.handlePopRoute();
+    for (final String path in <String>['/secrets', '/history']) {
+      router.go(path);
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    expect(find.text('Change this secret?'), findsOneWidget);
+    expect(find.text('Leave without changing the secret?'), findsNothing);
+    expect('${router.state.uri}', '/secrets/change');
+    expect(h.to('/api/changes'), hasLength(1));
+
+    answer.complete(http.Response('', 500));
+    await tester.pumpAndSettle();
+    expect(find.text(unknown), findsOneWidget);
+  });
+
+  const String mayBe = 'may or may not have been applied';
+
+  testWidgets('time does not cut a change that is on its way', (
+    WidgetTester tester,
+  ) async {
+    final (Harness h, Completer<http.Response> answer) = await held(tester);
+
+    h.now = h.now.add(Session.lifetime);
+    // The clock of the page, not past the limit of the request.
+    for (final AppLifecycleState state in <AppLifecycleState>[
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    expect(h.session.phase, SessionPhase.signedIn);
+
+    h.browser.elsewhere!();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining(mayBe), findsOneWidget);
+    answer.complete(http.Response('', 500));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a renewal refused before the repeat says it may be applied', (
+    WidgetTester tester,
+  ) async {
+    final Harness h = Harness();
+    h.answers.add((_) async {
+      h
+        ..now = h.now.add(const Duration(minutes: 5))
+        ..refreshStatus = 400;
+      throw http.ClientException('lost');
+    });
+    await written(tester, h);
+    await send(tester);
+    await tester.pump(ApiClient.retryWait);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Your session ended.'), findsOneWidget);
+    expect(find.textContaining(mayBe), findsOneWidget);
+  });
+
+  testWidgets('a 401 ends the session and nothing changed', (
+    WidgetTester tester,
+  ) async {
+    final Harness h = Harness()
+      ..answers.add((_) async => http.Response('', 401));
+    await written(tester, h);
+    await send(tester);
+
+    expect(find.textContaining('Your session ended.'), findsOneWidget);
+    expect(find.textContaining('The secret did not change.'), findsOneWidget);
+    expect(find.textContaining(mayBe), findsNothing);
+  });
+
+  testWidgets('a hidden value cannot be copied or cut, and takes a paste', (
+    WidgetTester tester,
+  ) async {
+    String clipboard = '';
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (MethodCall call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard =
+              (call.arguments as Map<Object?, Object?>)['text']! as String;
+        }
+        return switch (call.method) {
+          'Clipboard.getData' => <String, Object?>{'text': 'FAKE-pasted'},
+          'Clipboard.hasStrings' => <String, Object?>{'value': true},
+          _ => null,
+        };
+      },
+    );
+    final Harness h = await written(tester);
+    final TextEditingController value = field(tester, 'value');
+    final Finder input = find.byKey(const ValueKey<String>('value'));
+    Future<void> control(LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(input);
+    await control(LogicalKeyboardKey.keyA);
+    await control(LogicalKeyboardKey.keyC);
+    await control(LogicalKeyboardKey.keyX);
+    expect(clipboard, isEmpty);
+    expect(value.text, 'FAKE-new-value');
+    expect(h.copyBlocked, isTrue);
+
+    tester
+        .state<EditableTextState>(
+          find.descendant(of: input, matching: find.byType(EditableText)),
+        )
+        .showToolbar();
+    await tester.pumpAndSettle();
+    expect(find.text('Paste'), findsOneWidget);
+    for (final String action in <String>['Copy', 'Cut', 'Share']) {
+      expect(find.text(action), findsNothing);
+    }
+
+    await control(LogicalKeyboardKey.keyV);
+    expect(value.text, 'FAKE-pasted');
+
+    await tester.tap(find.byTooltip('Show what I write'));
+    await tester.pumpAndSettle();
+    await tester.tap(input);
+    await control(LogicalKeyboardKey.keyA);
+    expect(h.copyBlocked, isFalse);
+    await control(LogicalKeyboardKey.keyC);
+    expect(clipboard, 'FAKE-pasted');
+  });
+
+  testWidgets('a failure before sending clears the value', (
+    WidgetTester tester,
+  ) async {
+    final Harness h = await written(tester);
+    final TextEditingController value = field(tester, 'value');
+    h
+      ..now = h.now.add(const Duration(minutes: 5))
+      ..refreshStatus = 503;
+    await send(tester);
+
+    expect(find.text('The secret did not change.'), findsOneWidget);
+    expect(value.text, isEmpty);
+    expect(h.to('/api/changes'), isEmpty);
   });
 
   final Map<String, (Future<http.Response> Function(String), String)> refusals =

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api/api_client.dart';
 import 'app/app.dart';
+import 'app/clipboard_block.dart';
 import 'app/unload_guard.dart';
 import 'config/app_config.dart';
 import 'crypto/web_envelope.dart';
@@ -39,6 +40,7 @@ Future<void> main() async {
       session: session,
       api: ApiClient(session: session, client: client),
       seal: sealChange,
+      clipboard: blockClipboard,
       guard: askBeforeUnload,
     ),
   );

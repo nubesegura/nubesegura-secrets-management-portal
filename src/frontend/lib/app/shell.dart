@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../api/open_secret.dart';
 import '../l10n/app_localizations.dart';
 import '../session/session.dart';
+import '../ui/history_screen.dart';
 import '../ui/labels.dart';
 import '../ui/message_view.dart';
 import 'app_theme.dart';
@@ -64,7 +65,11 @@ class PortalShell extends StatelessWidget {
     // The screens of a change cover the menu.
     final bool changing = allowed && path == changePath;
     // Only with two destinations: an Auditor has one and sees no menu.
-    final bool menu = (data?.access.changesSecrets ?? false) && !changing;
+    // On a narrow window the record is a page of its own.
+    final bool reading =
+        allowed && path == recordPath && !HistoryScreen.hasPanel(context);
+    final bool menu =
+        (data?.access.changesSecrets ?? false) && !changing && !reading;
     final int selected = path.startsWith(historyPath) ? 1 : 0;
     final bool rail = menu && width >= _railWidth;
 
@@ -123,7 +128,9 @@ class PortalShell extends StatelessWidget {
       );
     }
 
-    final String title = changing
+    final String title = reading
+        ? l10n.recordTitle
+        : changing
         ? open.done
               ? l10n.resultTitle
               : open.item?.name ?? l10n.appTitle
@@ -138,6 +145,8 @@ class PortalShell extends StatelessWidget {
         appBar: AppBar(
           leading: changing
               ? BackButton(onPressed: () => onDestination(secretsPath))
+              : reading
+              ? BackButton(onPressed: () => onDestination(historyPath))
               : null,
           title: Semantics(header: true, child: Text(title)),
           actions: <Widget>[

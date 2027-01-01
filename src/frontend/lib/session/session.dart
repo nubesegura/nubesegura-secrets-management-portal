@@ -221,6 +221,11 @@ class Session extends ChangeNotifier {
     _endHere();
   }
 
+  /// Ends the session that the server no longer takes.
+  void expire() {
+    if (_phase == SessionPhase.signedIn) _endHere();
+  }
+
   /// Gives up after the server rejected tokens that are new.
   void reject() {
     if (_phase != SessionPhase.signedIn) return;

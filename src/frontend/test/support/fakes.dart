@@ -45,6 +45,41 @@ class FakeBrowser implements Browser {
   void onSignOutElsewhere(void Function() listener) => elsewhere = listener;
 }
 
+/// A page of `GET /api/history`.
+Map<String, Object?> historyPage(
+  List<Map<String, Object?>> records, {
+  String? next,
+}) => <String, Object?>{
+  'records': records,
+  'searched_until': '2026-12-01T00:00:00Z',
+  'next': next,
+};
+
+/// A record of the history, with fake names.
+Map<String, Object?> historyRow(
+  int number,
+  String? result, {
+  String? cause,
+  int day = 31,
+  int minute = 0,
+  String notice = 'sent',
+  String reason = 'Monthly change of the demo password',
+}) => <String, Object?>{
+  'change_id': '00000000-0000-4000-8000-00000000000$number',
+  'time': '2026-12-${day}T15:0$minute:05Z',
+  'user_name': 'demo.user',
+  'account': 'production',
+  'environment': 'production',
+  'secret': 'demo/app/database',
+  'way': 'key',
+  'key_name': 'password',
+  'reason': reason,
+  'result': result,
+  'cause': cause,
+  'notice': notice,
+  'practice': false,
+};
+
 /// A row of `GET /api/secrets`.
 Map<String, Object?> secretRow(
   String name,
@@ -100,12 +135,33 @@ class Harness {
     secretRow('demo/rds/main', 'Demo cluster', null, whyNot: 'rotates'),
   ];
   int listStatus = 200;
+
+  /// Answers to `GET /api/history`, used in order; then the last page again.
+  List<Map<String, Object?>> pages = <Map<String, Object?>>[
+    historyPage(<Map<String, Object?>>[
+      historyRow(1, 'changed', minute: 4),
+      historyRow(
+        2,
+        'rejected',
+        cause: 'changed_meanwhile',
+        minute: 2,
+        notice: 'failed',
+      ),
+      historyRow(3, 'unknown', cause: 'not_confirmed', day: 30),
+      historyRow(4, 'failed', cause: 'aws_error', day: 29),
+    ]),
+  ];
+  int historyStatus = 200;
+  Completer<void>? historyGate;
   Completer<void>? listGate;
   String? whyNot;
   String? expectedVersion = '00000000-0000-4000-8000-000000000002';
 
   /// Whether the browser was asked to confirm before leaving the page.
   bool guarded = false;
+
+  /// Whether the browser was asked to copy nothing.
+  bool copyBlocked = false;
 
   /// The values handed to the encryption, which never leave it in the clear.
   final List<String> sealed = <String>[];
@@ -119,6 +175,7 @@ class Harness {
     api: api,
     seal: _seal,
     guard: ({required bool ask}) => guarded = ask,
+    clipboard: ({required bool block}) => copyBlocked = block,
     themeMode: mode,
   );
 
@@ -257,6 +314,15 @@ class Harness {
           'key_id': '00000000-0000-4000-8000-000000000003',
           'public_key': 'cHVibGlj',
         });
+      case '/api/history':
+        await historyGate?.future;
+        if (historyStatus != 200) {
+          return error(
+            historyStatus,
+            historyStatus == 503 ? 'history_not_available' : 'no_access',
+          )('');
+        }
+        return _json(pages.length > 1 ? pages.removeAt(0) : pages.first);
       case '/api/changes':
         final Map<String, Object?> body =
             jsonDecode(request.body) as Map<String, Object?>;
@@ -272,5 +338,5 @@ class Harness {
   }
 
   http.Response _json(Object body, [int status = 200]) =>
-      http.Response(jsonEncode(body), status);
+      http.Response.bytes(utf8.encode(jsonEncode(body)), status);
 }

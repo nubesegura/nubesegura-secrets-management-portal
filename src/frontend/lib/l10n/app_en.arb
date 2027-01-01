@@ -13,7 +13,6 @@
   "loginFailedMessage": "Login failed. Try again.",
   "noGroupMessage": "Your user has no access to this portal. Contact SecOps.",
   "accessNotVerifiedMessage": "Your access could not be verified.",
-  "pageNotAvailableMessage": "This page is not available yet.",
   "tooManyRequests": "Too many requests. Try again in a moment.",
   "unexpectedError": "Something went wrong.",
   "unexpectedErrorReference": "Something went wrong. Reference: {reference}",
@@ -123,5 +122,74 @@
   "causeEncryptionKeyDenied": "The encryption key of this secret does not allow the portal.",
   "causeAwsError": "AWS did not accept the change.",
   "causeNoTime": "There was not enough time to write it.",
-  "causeNotRecorded": "The attempt could not be recorded, so nothing changed."
+  "causeNotRecorded": "The attempt could not be recorded, so nothing changed.",
+  "filters": "Filters",
+  "filtersActive": "Filters ({count})",
+  "@filtersActive": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dates": "Dates",
+  "dateRange": "{from} to {to}",
+  "@dateRange": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "allValues": "All",
+  "secretFilter": "Secret",
+  "personFilter": "Person",
+  "resultFilter": "Result",
+  "clear": "Clear",
+  "done": "Done",
+  "resultChangedWord": "Changed",
+  "resultFailedWord": "Failed",
+  "resultRejectedWord": "Rejected",
+  "resultUnknownWord": "Unknown",
+  "columnWhen": "When",
+  "loadOlder": "Load older records",
+  "searchedBack": "Searched back to {date}. There may be older records.",
+  "@searchedBack": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "historyEmpty": "There are no changes yet",
+  "historyNoMatches": "No records match. Clear the filters.",
+  "historyNotAvailable": "The history cannot be read now.",
+  "recordTitle": "Record",
+  "close": "Close",
+  "recordPerson": "Person",
+  "recordNumber": "Record number",
+  "notRead": "Not read",
+  "noticeSent": "Notice sent",
+  "noticeNotConfirmed": "The email notice is not confirmed",
+  "recordNotAllowed": "The user could not change secrets.",
+  "recordAccessNotVerified": "The access of the user could not be verified.",
+  "recordKeyChanged": "The encryption key of the portal had changed.",
+  "recordChangedMeanwhile": "The secret changed after the person opened it.",
+  "recordRepeatedId": "The request had already been used.",
+  "causeNotConfirmed": "The write could not be confirmed.",
+  "causeInProgress": "The attempt was still running.",
+  "causeResultNotRecorded": "The result could not be recorded.",
+  "causeOther": "Other cause: {code}",
+  "@causeOther": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "recordKeyNotFound": "That key does not exist in this secret.",
+  "changeMayBeApplied": "The last change may or may not have been applied. Check the history before you try again."
 }

@@ -42,6 +42,15 @@ final Map<String, Reach> _screens = <String, Reach>{
     await tapText(tester, 'Review change');
   },
   'result_changed': (WidgetTester tester, Harness h) => _send(tester),
+  'history_results': (WidgetTester tester, Harness h) =>
+      tapText(tester, 'History'),
+  'history_record': (WidgetTester tester, Harness h) async {
+    await tapText(tester, 'History');
+    await tester.tap(
+      find.byType(ListTile).at(tester.view.physicalSize == web ? 2 : 1),
+    );
+    await tester.pumpAndSettle();
+  },
   'result_unknown': (WidgetTester tester, Harness h) async {
     for (int i = 0; i < 2; i++) {
       h.answers.add((_) async => http.Response('', 504));

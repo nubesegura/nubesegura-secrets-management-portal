@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/load_controller.dart';
@@ -23,6 +25,7 @@ class SecretsScreen extends StatelessWidget {
 
   /// From this width the list has columns.
   static const double _columnsWidth = 600;
+  static const double _minHeight = 480;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +35,7 @@ class SecretsScreen extends StatelessWidget {
         final AppLocalizations l10n = AppLocalizations.of(context);
         final Account? account = browser.account;
         final LoadController<SecretList>? list = browser.list;
-        return Column(
+        final Widget content = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Padding(
@@ -94,6 +97,16 @@ class SecretsScreen extends StatelessWidget {
             ),
           ],
         );
+        // A low window scrolls the whole screen, so the list keeps its room.
+        return LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) =>
+              SingleChildScrollView(
+                child: SizedBox(
+                  height: math.max(constraints.maxHeight, _minHeight),
+                  child: content,
+                ),
+              ),
+        );
       },
     );
   }
@@ -143,7 +156,7 @@ class SecretsScreen extends StatelessWidget {
                   ),
                   trailing: const SizedBox(width: AppSpacing.lg),
                 ),
-              if (found.isEmpty)
+              if (found.isEmpty && wanted.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   child: Text(l10n.noMatches, textAlign: TextAlign.center),
