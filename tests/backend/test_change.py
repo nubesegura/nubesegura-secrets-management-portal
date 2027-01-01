@@ -539,7 +539,60 @@ def test_session_is_limited_to_the_person_and_the_secret(directory: Directory) -
             "Version": "2012-10-17",
             "Statement": [{"Effect": "Allow", "Action": actions, "Resource": arn}, own_key],
         }
-    assert CHANGE_ID in world.secrets.versions
+    assert world.table.items[CHANGE_ID]["version_id"]["S"] in world.secrets.versions
+
+
+@pytest.mark.parametrize("label", ["AWSCURRENT", "AWSPREVIOUS"])
+@pytest.mark.parametrize("sent", ["stored", "other"])
+def test_the_number_of_the_request_never_names_a_version(directory: Directory, label: str, sent: str) -> None:
+    world = World(directory)
+    world.secrets.versions = {CHANGE_ID: "stored", "v1": "stored"}
+    world.secrets.stages = {"AWSCURRENT": "v1", label: CHANGE_ID}
+    current = world.secrets.stages["AWSCURRENT"]
+    answer = body(world.post(sent, way="text", expected_version=current))
+    assert (answer["result"], answer["cause"]) == ("changed", None)
+    stored = world.table.items[CHANGE_ID]["version_id"]["S"]
+    assert stored != CHANGE_ID and world.secrets.stages["AWSCURRENT"] == stored
+
+
+def test_a_version_that_may_have_been_current_leaves_a_doubt(directory: Directory) -> None:
+    world = World(directory)
+    move = world.secrets.update_secret_version_stage
+
+    def moved_then_two_others(**request: Any) -> None:
+        move(**request)
+        world.secrets.someone_else_writes()
+        world.secrets.someone_else_writes()
+        raise silent()
+
+    world.secrets.update_secret_version_stage = moved_then_two_others  # type: ignore[method-assign]
+    answer = body(world.post())
+    assert (answer["result"], answer["cause"]) == ("unknown", "not_confirmed")
+
+
+def test_a_repeated_first_value_without_answer_leaves_a_doubt(directory: Directory) -> None:
+    world = World(directory, empty=True)
+    put = world.secrets.put_secret_value
+    world.secrets.fail["put"] = [silent()]
+
+    def stored_then_two_others(**request: Any) -> None:
+        put(**request)
+        world.secrets.someone_else_writes()
+        world.secrets.someone_else_writes()
+        raise silent()
+
+    def first_lost(**request: Any) -> None:
+        world.secrets.put_secret_value = stored_then_two_others  # type: ignore[method-assign]
+        put(**request)
+
+    world.secrets.put_secret_value = first_lost  # type: ignore[method-assign]
+    assert body(world.post(way="text", expected_version=None))["result"] == "unknown"
+
+
+def test_a_key_name_over_the_limit_is_refused(directory: Directory) -> None:
+    world = World(directory)
+    assert body(world.post(key_name="k" * 513))["cause"] == "bad_request"
+    assert not world.written()
 
 
 def test_the_role_of_each_connected_account() -> None:

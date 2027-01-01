@@ -106,8 +106,8 @@ def _run(portal: Portal, secrets: list[str], out: Callable[[str], None], pause: 
             answers = send(*(_sealed(portal, form, "key", name, f"pair {pair}") for name in ("a", "b")))
             outcome = sorted((answer["result"], answer["cause"]) for answer in answers)
             winners = [answer["change_id"] for answer in answers if answer["result"] == "changed"]
-            form = portal.form(secret)  # the version that is current now must be the one of the winner
-            right = outcome == ONE_WINNER and form["expected_version"] == winners[0]
+            before, form = form["expected_version"], portal.form(secret)  # the winner must have left a new version
+            right = outcome == ONE_WINNER and form["expected_version"] != before
             check(f"secret {number} pair {pair}/{PAIRS}", right, answers, "one winner, race not proved")
             if len(winners) > 1:
                 raise Stop("Two winners in one pair: stop here and do not go on with the deployment.")

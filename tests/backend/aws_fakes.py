@@ -124,6 +124,11 @@ class Secrets:
     def put_secret_value(self, **request: Any) -> None:
         self._before("put")
         version = request["ClientRequestToken"]
+        if version in self.versions:
+            # A token already used: the same content changes nothing, another content is refused.
+            if self.versions[version] != request["SecretString"]:
+                raise client_error("ResourceExistsException")
+            return
         self.versions[version] = request["SecretString"]
         for stage in request["VersionStages"]:
             self.stages[stage] = version

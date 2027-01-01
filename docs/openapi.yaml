@@ -565,6 +565,7 @@ components:
           $ref: '#/components/schemas/Way'
         key_name:
           type: [string, 'null']
+          maxLength: 512
           description: Text for the way `key`, `null` for the others.
         expected_version:
           type: [string, 'null']

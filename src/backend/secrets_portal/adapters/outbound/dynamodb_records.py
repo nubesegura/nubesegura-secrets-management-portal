@@ -24,6 +24,7 @@ _OPTIONAL = (
     "reason",
     "expected_version",
     "key_id",
+    "version_id",
 )
 _CONFLICT = "ConditionalCheckFailedException"
 

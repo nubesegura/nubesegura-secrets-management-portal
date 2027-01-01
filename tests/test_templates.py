@@ -137,6 +137,7 @@ def test_each_function_admits_only_the_routes_of_its_api() -> None:
         own = [r["RouteKey"] for r in routes if r["Target"]["Fn::Sub"] == f"integrations/${{{name}Integration}}"]
 
         assert sorted(arn["Fn::Sub"].split("/*/")[1] for arn in admitted) == sorted(k.replace(" ", "") for k in own)
+        assert deny["Action"] == ["lambda:InvokeFunction", "lambda:InvokeFunctionUrl"]
         assert deny["Principal"] == "*" and deny["Condition"] == {"ArnNotLike": {"aws:SourceArn": admitted}}
 
 

@@ -35,8 +35,10 @@ gh run view <run id> --log | grep -cE '[0-9]{12}|d-[0-9a-f]{10}|[[:alnum:]._%+-]
 If it is not 0, read the matching lines on your computer. If one is a private value, delete the logs of that run:
 `gh api --method DELETE repos/<owner>/<repository>/actions/runs/<run id>/logs`.
 
-To close the portal at once, remove the assignment in IAM Identity Center (open sessions end within one hour), then set
-`Targets` to `none`.
+To close the portal at once:
+
+1. In IAM Identity Center, remove the person from the group of the portal, or disable the user.
+2. Set `Targets` to `none`, then `deploy` and `apply`.
 
 ## Connect the accounts
 

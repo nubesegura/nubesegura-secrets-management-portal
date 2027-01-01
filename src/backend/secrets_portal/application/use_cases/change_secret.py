@@ -88,13 +88,15 @@ class ChangeSecret:
         self._monotonic = monotonic
 
     def __call__(self, person: Person, request: ChangeRequest, time_left: Callable[[], float]) -> Answer:
-        attempt = self._attempt(person, request.context)
+        # The ID of the version that this attempt stores: chosen here, never taken from the request.
+        version_id = str(uuid.uuid4())
+        attempt = replace(self._attempt(person, request.context), version_id=version_id)
         if not self._create(attempt, Result.FAILED):
             repeated = self._repeated(attempt)
             if repeated:
                 return repeated
             return self._end_as_new(attempt, (Result.REJECTED, Cause.REPEATED_ID))
-        return self._finish(attempt, self._apply(attempt.change_id, person, request, time_left))
+        return self._finish(attempt, self._apply(attempt.change_id, version_id, person, request, time_left))
 
     def refuse(self, person: Person, context: str | None, cause: Cause) -> Answer:
         """Record and notify a request that is refused before it is read."""
@@ -156,14 +158,21 @@ class ChangeSecret:
         self._create(attempt, outcome[0])
         return self._finish(attempt, outcome)
 
-    def _apply(self, change_id: str, person: Person, request: ChangeRequest, time_left: Callable[[], float]) -> Outcome:
+    def _apply(
+        self,
+        change_id: str,
+        version_id: str,
+        person: Person,
+        request: ChangeRequest,
+        time_left: Callable[[], float],
+    ) -> Outcome:
         try:
             session, previous, value = self._prepare(change_id, person, request)
             if time_left() < SECONDS_TO_WRITE:
                 raise Failed(Cause.NO_TIME)
             if previous is not None:
                 # Not current yet: applications do not see it.
-                session.put(change_id, value)
+                session.put(version_id, value)
                 if time_left() < SECONDS_TO_WRITE:
                     raise Failed(Cause.NO_TIME)
         except AttemptError as error:
@@ -172,7 +181,7 @@ class ChangeSecret:
             _log.error("unexpected_error", extra={"change_id": change_id, "error": type(error).__name__})
             return Result.FAILED, Cause.INTERNAL_ERROR
         try:
-            return self._commit(session, change_id, previous, value, time_left)
+            return self._commit(session, version_id, previous, value, time_left)
         except Exception as error:
             _log.error("unexpected_error", extra={"change_id": change_id, "error": type(error).__name__})
             return Result.UNKNOWN, Cause.NOT_CONFIRMED
@@ -224,7 +233,7 @@ class ChangeSecret:
     def _commit(
         self,
         session: SecretSession,
-        change_id: str,
+        version_id: str,
         previous: str | None,
         value: str,
         time_left: Callable[[], float],
@@ -235,9 +244,9 @@ class ChangeSecret:
             try:
                 if previous is None:
                     # The first version of an empty secret becomes current by itself.
-                    session.put(change_id, value)
+                    session.put(version_id, value)
                 else:
-                    session.move_current(change_id, previous)
+                    session.move_current(version_id, previous)
             except WriteError as error:
                 return error
             return None
@@ -245,25 +254,31 @@ class ChangeSecret:
         failure = write()
         if failure is None and previous is not None:
             return Result.CHANGED, None
-        outcome = self._look(session, change_id, previous, failure)
+        outcome = self._look(session, version_id, previous, failure)
         if outcome is None and time_left() >= SECONDS_TO_REPEAT:
             # No answer and the old state: the same call once more.
             write()
-            outcome = self._look(session, change_id, previous, None)
+            # The first call still has no answer, whatever the second one says.
+            outcome = self._look(session, version_id, previous, failure)
         return outcome or (Result.UNKNOWN, Cause.NOT_CONFIRMED)
 
     def _look(
-        self, session: SecretSession, change_id: str, previous: str | None, failure: WriteError | None
+        self, session: SecretSession, version_id: str, previous: str | None, failure: WriteError | None
     ) -> Outcome | None:
         """The decision table. None: the call had no answer and nothing shows it yet."""
         state = self._describe_again(session)
         if state is None:
             return Result.UNKNOWN, Cause.NOT_CONFIRMED
-        if {CURRENT, PREVIOUS} & set(state.versions.get(change_id, ())):
+        if {CURRENT, PREVIOUS} & set(state.versions.get(version_id, ())):
             return Result.CHANGED, None
         current = state.current_version
-        if current is not None and current != previous and current != change_id:
-            session.drop_pending(change_id)
+        if current is not None and current != previous and current != version_id:
+            # A label does not tell whether the version was current for a while: only the answer of the write does.
+            refused = failure is not None and failure.refused
+            if not (refused or (previous is None and failure is None)):
+                return Result.UNKNOWN, Cause.NOT_CONFIRMED
+            if version_id in state.versions:
+                session.drop_pending(version_id)
             return Result.REJECTED, Cause.CHANGED_MEANWHILE
         if current == previous and failure is not None:
             return (Result.FAILED, failure.cause) if failure.refused else None

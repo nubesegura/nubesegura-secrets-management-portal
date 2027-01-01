@@ -25,6 +25,8 @@ class Attempt:
     expected_version: str | None
     key_id: str | None
     practice: bool
+    # The version of the secret that the attempt stores, if it stores one. An identifier, not data of the value.
+    version_id: str | None = None
 
 
 @dataclass(frozen=True)

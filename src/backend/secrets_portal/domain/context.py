@@ -12,6 +12,7 @@ from secrets_portal.domain.secrets import is_secret_id
 VERSION = 1
 WAYS = ("text", "json", "key")
 REASON_LENGTH = range(10, 501)
+KEY_NAME_LENGTH = 512
 _UUID4 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
 
@@ -50,7 +51,7 @@ def _shape_is_right(values: dict[str, Any]) -> bool:
         and values["v"] == VERSION
         and all(_is_text(values[name]) and values[name] for name in required)
         and way in WAYS
-        and (_is_text(key_name) if way == "key" else key_name is None)
+        and (_is_text(key_name) and len(key_name) <= KEY_NAME_LENGTH if way == "key" else key_name is None)
         # A secret without value admits only the ways that replace everything.
         and ((_is_text(version) and version != "") or (version is None and way != "key"))
         and _UUID4.fullmatch(values["change_id"]) is not None
@@ -94,7 +95,7 @@ def readable_fields(text: str | None) -> dict[str, str]:
         "account": lambda value: 0 < len(value) <= 64,
         "secret": is_secret_id,
         "way": lambda value: value in WAYS,
-        "key_name": lambda value: len(value) <= 512,
+        "key_name": lambda value: len(value) <= KEY_NAME_LENGTH,
         "expected_version": lambda value: 0 < len(value) <= 64,
         "reason": lambda value: len(value) in REASON_LENGTH,
         "key_id": lambda value: 0 < len(value) <= 64,
