@@ -34,7 +34,7 @@ from secrets_portal.application.use_cases.edit_register import EditRegister
 from secrets_portal.application.use_cases.read_secrets import ReadSecrets
 from secrets_portal.domain.access import Access
 from secrets_portal.domain.causes import AttemptError, Cause
-from secrets_portal.domain.renewals import Code, Refused, Request, parse
+from secrets_portal.domain.renewals import Code, Refused, Renewal, Request, parse
 
 MAX_BODY_BYTES = 100_000
 MAX_EDIT_BYTES = 4096
@@ -75,6 +75,12 @@ def _query(event: Mapping[str, Any], *names: str) -> list[str] | None:
 
 def _stamp(value: Any) -> str | None:
     return value.strftime("%Y-%m-%dT%H:%M:%SZ") if value else None
+
+
+def _renewal(renewal: Renewal | None) -> dict[str, Any] | None:
+    if renewal is None:
+        return None
+    return {"status": renewal.status.value, "next_date": renewal.next_date and renewal.next_date.isoformat()}
 
 
 def _read_failure(event: Mapping[str, Any], failure: AttemptError) -> Response:
@@ -205,6 +211,7 @@ def change_app(authorizer: Authorizer, read: ReadSecrets, change: ChangeSecret, 
                 "cause": done.cause and done.cause.value,
                 "time": _stamp(done.time),
                 "notice": "sent" if done.notice_sent else "failed",
+                "renewal": _renewal(done.renewal),
             },
         )
 

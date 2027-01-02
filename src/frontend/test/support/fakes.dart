@@ -304,9 +304,11 @@ class Harness {
     String result, {
     String? cause,
     String notice = 'sent',
+    Object? renewal,
   }) =>
       (String changeId) async => http.Response(
         jsonEncode(<String, Object?>{
+          'renewal': ?renewal,
           'change_id': changeId,
           'result': result,
           'cause': cause,

@@ -145,7 +145,15 @@ def record_of(item: dict[str, Any]) -> Record | Edit:
     result = _known(Result, texts, "result")
     # A cause says nothing without its result.
     cause = _known(Cause, texts, "cause") if result else None
-    return Record(attempt, result, cause, texts.get("notice"))
+    return Record(attempt, result, cause, texts.get("notice"), _moved_date(texts))
+
+
+def _moved_date(texts: dict[str, str]) -> date | None:
+    try:
+        return date.fromisoformat(texts["next_date"]) if "next_date" in texts else None
+    except ValueError:
+        log_unreadable(texts["change_id"])
+        return None
 
 
 class DynamoRecords:

@@ -13,3 +13,6 @@ const String recordPath = '$historyPath/record';
 const String renewalEntryPath = '$renewalsPath/entry';
 const String renewalRegisterPath = '$renewalsPath/register';
 const String renewalEditPath = '$renewalsPath/edit';
+
+/// The form of a new value, reached from an entry.
+const String renewalChangePath = '$renewalsPath/change';

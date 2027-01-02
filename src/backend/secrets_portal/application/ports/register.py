@@ -1,5 +1,6 @@
 """Where the register of renewals is kept."""
 
+from collections.abc import Callable
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -19,6 +20,19 @@ class Saved(StrEnum):
     ENTRY_CONDITION = "entry_condition"
 
 
+class Moved(StrEnum):
+    """The move of a date after a change."""
+
+    SAVED = "saved"
+    # Nothing was written: the record of the change already has a date.
+    DATE_RECORDED = "date_recorded"
+    # Nothing was written: somebody else touched the entry.
+    ENTRY_CHANGED = "entry_changed"
+    NOT_SAVED = "not_saved"
+    # It may be saved.
+    UNKNOWN = "unknown"
+
+
 class RegisterReader(Protocol):
     def scan(self, start: Any) -> tuple[list[Entry], Any]:
         """Some entries, and where to continue or None. Raise RegisterUnavailableError."""
@@ -33,4 +47,10 @@ class RegisterStore(Protocol):
 
         No `entry` removes it; no `opened` version demands that there is none. Raise Refused when it was not saved or
         it is not known.
+        """
+
+    def move(self, change_id: str, entry: Entry, opened: str, may_repeat: Callable[[], bool]) -> Moved:
+        """Write the entry over its `opened` version and its date in the record of the change, both or neither.
+
+        Without an answer the same write is sent once more, if `may_repeat`.
         """

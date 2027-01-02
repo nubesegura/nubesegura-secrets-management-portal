@@ -398,5 +398,46 @@
   "renewalRenewed": "Marked as renewed",
   "renewalRemoved": "Renewal removed",
   "renewalOther": "Renewal",
-  "recordPeriod": "Period"
+  "recordPeriod": "Period",
+  "alreadyRenewed": "Already renewed",
+  "alreadyRenewedTitle": "Already renewed?",
+  "renewedOn": "Renewed on",
+  "renewedOnOutOfRange": "Choose a day from {start} to today.",
+  "@renewedOnOutOfRange": {
+    "placeholders": {
+      "start": {
+        "type": "String"
+      }
+    }
+  },
+  "resultingDate": "Next date: {date}",
+  "@resultingDate": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "backToRenewal": "Back to the renewal",
+  "nextRenewal": "Next renewal: {date}",
+  "@nextRenewal": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "nextRenewalKept": "Next renewal: {date}. A newer renewal is already registered, so the date did not move.",
+  "@nextRenewalKept": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "nextRenewalField": "Next renewal",
+  "renewalNotUpdated": "The secret changed, but its renewal date may not have been updated. Check its entry in Renewals. Only if the date did not move, use Already renewed with the day of this change.",
+  "renewalNotChecked": "The secret changed. If it is in Renewals, check its date. Only if the date did not move, use Already renewed with the day of this change.",
+  "unknownRenew": "If it is in Renewals and it did change, use Already renewed with the day of that change.",
+  "renewedOnHelp": "The day when the secret was changed, which may not be today. As 2 Apr 2027 or 2027-04-02."
 }

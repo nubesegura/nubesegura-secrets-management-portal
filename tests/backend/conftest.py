@@ -5,9 +5,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
-from aws_fakes import Secrets, Table, Topic
+from aws_fakes import Register, Secrets, Table, Topic
 
 from secrets_portal.adapters.inbound.api import App
+from secrets_portal.adapters.outbound import dynamodb_edits
 from secrets_portal.adapters.outbound.dynamodb_records import DynamoRecords
 from secrets_portal.adapters.outbound.secrets_manager import SecretsAccounts
 from secrets_portal.adapters.outbound.sns_notifier import SnsNotifier
@@ -106,6 +107,14 @@ def body(response: Mapping[str, Any]) -> Any:
 def region(monkeypatch: pytest.MonkeyPatch) -> None:
     """Lambda sets it; the SDK clients of the composition need one. No test calls AWS."""
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-2")
+
+
+@pytest.fixture(autouse=True)
+def register(monkeypatch: pytest.MonkeyPatch) -> Register:
+    """The register of a change function that is composed without one: empty, and never AWS."""
+    fake = Register()
+    monkeypatch.setattr(dynamodb_edits, "create_client", lambda: fake)
+    return fake
 
 
 @pytest.fixture

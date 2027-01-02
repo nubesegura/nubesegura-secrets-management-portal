@@ -177,6 +177,7 @@ class RenewalEdit {
     this.version,
     this.periodDays,
     this.nextDate,
+    this.renewedOn,
     this.reason,
   });
 
@@ -187,6 +188,7 @@ class RenewalEdit {
   final String? version;
   final int? periodDays;
   final DateTime? nextDate;
+  final DateTime? renewedOn;
   final String? reason;
 
   RenewalEdit withId(String id) => RenewalEdit(
@@ -197,6 +199,7 @@ class RenewalEdit {
     version: version,
     periodDays: periodDays,
     nextDate: nextDate,
+    renewedOn: renewedOn,
     reason: reason,
   );
 
@@ -208,6 +211,7 @@ class RenewalEdit {
     'version': ?version,
     'period_days': ?periodDays,
     'next_date': ?(nextDate == null ? null : dayText(nextDate!)),
+    'renewed_on': ?(renewedOn == null ? null : dayText(renewedOn!)),
     'reason': ?reason,
   };
 }

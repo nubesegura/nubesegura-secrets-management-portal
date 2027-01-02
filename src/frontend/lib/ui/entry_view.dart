@@ -35,6 +35,8 @@ class EntryView extends StatelessWidget {
     required this.onlyRemove,
     required this.notice,
     required this.canEdit,
+    required this.onChange,
+    required this.onRenew,
     required this.onEdit,
     required this.onRemove,
     this.onClose,
@@ -48,6 +50,8 @@ class EntryView extends StatelessWidget {
   final bool onlyRemove;
   final RenewalNotice? notice;
   final bool canEdit;
+  final VoidCallback onChange;
+  final VoidCallback onRenew;
   final VoidCallback onEdit;
   final VoidCallback onRemove;
 
@@ -112,7 +116,15 @@ class EntryView extends StatelessWidget {
                   child: Text(l10n.remove),
                 )
               else ...<Widget>[
-                FilledButton(onPressed: onEdit, child: Text(l10n.edit)),
+                FilledButton(
+                  onPressed: onChange,
+                  child: Text(l10n.changeSecret),
+                ),
+                OutlinedButton(
+                  onPressed: onRenew,
+                  child: Text(l10n.alreadyRenewed),
+                ),
+                TextButton(onPressed: onEdit, child: Text(l10n.edit)),
                 TextButton(
                   style: TextButton.styleFrom(
                     foregroundColor: theme.colorScheme.error,

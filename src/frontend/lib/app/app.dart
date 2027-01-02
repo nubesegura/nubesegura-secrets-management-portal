@@ -19,6 +19,7 @@ import '../ui/dialogs.dart';
 import '../ui/history_screen.dart';
 import '../ui/message_view.dart';
 import '../ui/remove_dialog.dart';
+import '../ui/renew_dialog.dart';
 import '../ui/renewal_form.dart';
 import '../ui/renewals_screen.dart';
 import '../ui/secrets_screen.dart';
@@ -230,7 +231,8 @@ class _PortalAppState extends State<PortalApp> {
   Widget _renewalsScreen(
     BuildContext context,
     LoadController<SessionInfo> info,
-    RenewalsBrowser renewals, {
+    RenewalsBrowser renewals,
+    OpenSecret open, {
     required bool showEntry,
   }) {
     return ListenableBuilder(
@@ -251,6 +253,15 @@ class _PortalAppState extends State<PortalApp> {
             renewals.quiet();
             context.go(renewalEditPath);
           },
+          onChange: (RenewalEntry entry) {
+            renewals.quiet();
+            open.open(
+              data.accounts.firstWhere((Account a) => a.slug == entry.account),
+              renewals.secretOf(entry),
+            );
+            context.go(renewalChangePath);
+          },
+          onRenew: (RenewalEntry entry) => _renew(context, renewals, entry),
           onRemove: (RenewalEntry entry) => _remove(context, renewals, entry),
         ),
         // The shell draws the rest.
@@ -263,29 +274,91 @@ class _PortalAppState extends State<PortalApp> {
     BuildContext context,
     RenewalsBrowser renewals,
     RenewalEntry entry,
-  ) async {
+  ) => _ask(
+    context,
+    renewals,
+    (GoRouteInformationProvider address) =>
+        RemoveDialog(browser: renewals, entry: entry, address: address),
+    onSaved: (ScaffoldMessengerState messenger, AppLocalizations l10n) {
+      messenger.showSnackBar(SnackBar(content: Text(l10n.entryRemoved)));
+      GoRouter.of(context).go(renewalsPath);
+    },
+  );
+
+  Future<void> _renew(
+    BuildContext context,
+    RenewalsBrowser renewals,
+    RenewalEntry entry,
+  ) => _ask(
+    context,
+    renewals,
+    (GoRouteInformationProvider address) =>
+        RenewDialog(browser: renewals, entry: entry, address: address),
+    onSaved: (ScaffoldMessengerState messenger, AppLocalizations l10n) =>
+        messenger.showSnackBar(SnackBar(content: Text(l10n.renewalSaved))),
+  );
+
+  /// Shows a question about the open entry and follows what came of it.
+  Future<void> _ask(
+    BuildContext context,
+    RenewalsBrowser renewals,
+    Widget Function(GoRouteInformationProvider address) question, {
+    required void Function(ScaffoldMessengerState, AppLocalizations) onSaved,
+  }) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final GoRouter router = GoRouter.of(context);
     final EditOutcome? outcome = await showDialog<EditOutcome>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => RemoveDialog(
-        browser: renewals,
-        entry: entry,
-        address: router.routeInformationProvider,
-      ),
+      builder: (_) => question(router.routeInformationProvider),
     );
     // Null: cancelled. Without a session there is nothing to show.
     if (outcome == null || !identical(renewals, _renewals)) return;
     if (outcome is EditSaved) {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.entryRemoved)));
-      router.go(renewalsPath);
+      onSaved(messenger, l10n);
     } else if (outcome case EditNotSaved(checkAccess: true)) {
       _readAccessAgain?.call();
     } else if (renewals.selected == null) {
+      // The entry may be gone when the register was read again.
       router.go(renewalsPath);
     }
+  }
+
+  static bool _always() => true;
+
+  /// The form of a new value, reached from the list or from an entry.
+  GoRoute _changeRoute({
+    required String from,
+    bool Function() allowed = _always,
+    required OpenSecret open,
+    required VoidCallback readAccessAgain,
+    required VoidCallback onLeft,
+    required void Function(BuildContext) onBack,
+    required String Function(AppLocalizations) backLabel,
+  }) {
+    return GoRoute(
+      path: 'change',
+      // A secret is only opened from the list or from an entry.
+      redirect: (_, _) => open.item != null && allowed() ? null : from,
+      onExit: (BuildContext context, _) async {
+        if (open.locked) return false;
+        if (open.dirty && !await confirmLeave(context)) return false;
+        if (open.done) onLeft();
+        return true;
+      },
+      builder: (BuildContext context, _) => ChangeScreen(
+        api: widget.api,
+        open: open,
+        seal: widget.seal,
+        onAccessRefused: readAccessAgain,
+        clipboard: widget.clipboard,
+        backLabel: backLabel(AppLocalizations.of(context)),
+        onBack: () => onBack(context),
+        onHistory: () => context.go(historyPath),
+        clock: widget.clock,
+      ),
+    );
   }
 
   /// Register or edit: leaving with something written asks first.
@@ -359,6 +432,12 @@ class _PortalAppState extends State<PortalApp> {
       info.load();
     }
 
+    // The list and the register show the date of a change.
+    void changed() {
+      secrets.reload();
+      if (renewals.data != null) renewals.reload();
+    }
+
     _readAccessAgain = readAccessAgain;
     widget.api.onAccessRefused = () {
       open.close();
@@ -419,29 +498,13 @@ class _PortalAppState extends State<PortalApp> {
                 },
               ),
               routes: <RouteBase>[
-                GoRoute(
-                  path: 'change',
-                  // A secret is only opened from the list.
-                  redirect: (_, _) => open.item == null ? secretsPath : null,
-                  onExit: (BuildContext context, _) async {
-                    if (open.locked) return false;
-                    if (open.dirty && !await confirmLeave(context)) {
-                      return false;
-                    }
-                    // The list shows the date of the change.
-                    if (open.done) secrets.reload();
-                    return true;
-                  },
-                  builder: (BuildContext context, _) => ChangeScreen(
-                    api: widget.api,
-                    open: open,
-                    seal: widget.seal,
-                    onAccessRefused: readAccessAgain,
-                    clipboard: widget.clipboard,
-                    onBack: () => context.go(secretsPath),
-                    onHistory: () => context.go(historyPath),
-                    clock: widget.clock,
-                  ),
+                _changeRoute(
+                  from: secretsPath,
+                  open: open,
+                  readAccessAgain: readAccessAgain,
+                  onLeft: changed,
+                  onBack: (BuildContext context) => context.go(secretsPath),
+                  backLabel: (AppLocalizations l10n) => l10n.backToSecrets,
                 ),
               ],
             ),
@@ -452,8 +515,13 @@ class _PortalAppState extends State<PortalApp> {
                 renewals.forget();
                 return true;
               },
-              builder: (BuildContext context, _) =>
-                  _renewalsScreen(context, info, renewals, showEntry: false),
+              builder: (BuildContext context, _) => _renewalsScreen(
+                context,
+                info,
+                renewals,
+                open,
+                showEntry: false,
+              ),
               routes: <RouteBase>[
                 GoRoute(
                   path: 'entry',
@@ -466,9 +534,30 @@ class _PortalAppState extends State<PortalApp> {
                       context,
                       info,
                       renewals,
+                      open,
                       showEntry: true,
                     ),
                   ),
+                ),
+                _changeRoute(
+                  from: renewalsPath,
+                  // The address alone opens only the secret of the open
+                  // entry. A result stays when the access is read again.
+                  allowed: () {
+                    final RenewalEntry? entry = renewals.selected;
+                    return open.done ||
+                        entry != null &&
+                            !renewals.onlyRemove(entry) &&
+                            entry.account == open.account!.slug &&
+                            entry.secret == open.item!.secret;
+                  },
+                  open: open,
+                  readAccessAgain: readAccessAgain,
+                  onLeft: changed,
+                  onBack: (BuildContext context) => context.go(
+                    renewals.selected == null ? renewalsPath : renewalEntryPath,
+                  ),
+                  backLabel: (AppLocalizations l10n) => l10n.backToRenewal,
                 ),
                 _formRoute(
                   'register',

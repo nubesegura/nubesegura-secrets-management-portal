@@ -37,6 +37,8 @@ class Record:
     result: Result | None = None
     cause: Cause | None = None
     notice: str | None = None
+    # The new next date of the register that this change set, if it moved one.
+    next_date: date | None = None
 
 
 class Action(StrEnum):
@@ -44,6 +46,8 @@ class Action(StrEnum):
 
     REGISTER = "register"
     EDIT = "edit"
+    # "Already renewed": the change was made outside the portal.
+    RENEW = "renew"
     REMOVE = "remove"
 
 

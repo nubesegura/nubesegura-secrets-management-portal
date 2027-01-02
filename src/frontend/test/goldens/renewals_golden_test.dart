@@ -34,6 +34,7 @@ void _everyState(String name, Harness h) {
   if (name.startsWith('renewals_auditor')) h.access = 'auditor';
   h.pages = <Map<String, Object?>>[
     historyPage(<Map<String, Object?>>[
+      editRow(4, 'renew', periodAfter: 90, dateAfter: '2027-04-02'),
       editRow(3, 'remove', periodAfter: null, dateAfter: null),
       editRow(2, 'edit'),
       editRow(
@@ -89,6 +90,12 @@ final Map<String, Reach> _screens = <String, Reach>{
     await write(tester, 'next date', dayFromToday(-1));
     await tapText(tester, 'Save');
   },
+  'renewals_renew_error': (WidgetTester tester, Harness h) async {
+    await _entry(tester, 'demo/app/database');
+    await tapText(tester, 'Already renewed');
+    await write(tester, 'renewed on', dayFromToday(1));
+    await tapText(tester, 'Save');
+  },
   'renewals_remove': (WidgetTester tester, Harness h) async {
     await _entry(tester, 'demo/app/database');
     await tapText(tester, 'Remove');
@@ -105,4 +112,9 @@ final Map<String, Reach> _screens = <String, Reach>{
 void main() {
   goldens(_screens, arrange: _everyState);
   largeTextGolden('renewals_states', _renewals, arrange: _everyState);
+  largeTextGolden(
+    'renewals_renew_error',
+    _screens['renewals_renew_error']!,
+    arrange: _everyState,
+  );
 }

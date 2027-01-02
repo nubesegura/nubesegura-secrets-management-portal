@@ -45,6 +45,9 @@ class PortalShell extends StatelessWidget {
   static const double _railWidth = 600;
   static const double _extendedWidth = 840;
 
+  String _changeTitle(AppLocalizations l10n) =>
+      open.done ? l10n.resultTitle : open.item?.name ?? l10n.appTitle;
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -90,10 +93,8 @@ class PortalShell extends StatelessWidget {
     final (String? parent, String? heading) = !allowed
         ? (null, null)
         : switch (path) {
-            changePath => (
-              secretsPath,
-              open.done ? l10n.resultTitle : open.item?.name ?? l10n.appTitle,
-            ),
+            changePath => (secretsPath, _changeTitle(l10n)),
+            renewalChangePath => (renewalEntryPath, _changeTitle(l10n)),
             renewalRegisterPath => (renewalsPath, l10n.registerTitle),
             renewalEditPath => (renewalEntryPath, l10n.editTitle),
             renewalEntryPath when narrow => (renewalsPath, l10n.entryTitle),
@@ -176,7 +177,7 @@ class PortalShell extends StatelessWidget {
             header: true,
             // A heading of the portal shrinks before it is cut; the name of a
             // secret can be too long for that.
-            child: path == changePath
+            child: path == changePath || path == renewalChangePath
                 ? Text(title)
                 : FittedBox(fit: BoxFit.scaleDown, child: Text(title)),
           ),
