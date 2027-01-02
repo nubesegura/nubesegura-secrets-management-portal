@@ -185,6 +185,8 @@ def test_the_practice_role_trusts_the_change_role_in_two_statements() -> None:
         "sts:AssumeRole": (principal, ["sts:RoleSessionName", "sts:SourceIdentity"]),
         "sts:SetSourceIdentity": (principal, ["sts:SourceIdentity"]),
     }
+    # A plain string: IAM resolves the variable, CloudFormation must not.
+    assert [s["Condition"]["StringEquals"] for s in trust] == [{"aws:PrincipalOrgID": "${aws:ResourceOrgID}"}] * 2
     entry = statements(template["Resources"]["ChangeRole"]["Properties"])
     assert [s["Resource"] for s in entry if "sts:AssumeRole" in actions(s)] == [
         {"Fn::Sub": CHANGE_ARN.replace("-change-org", "-practice-org")}

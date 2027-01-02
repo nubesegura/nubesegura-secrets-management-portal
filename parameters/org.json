@@ -1,6 +1,6 @@
 {
   "LoginEnabled": "true",
-  "Targets": "none",
+  "Targets": "practice",
   "SiteDomainName": "secrets.nube-segura.com",
   "AddressStage": "none",
   "LoginDomainPrefix": "nubesegura-secretsportal-org",

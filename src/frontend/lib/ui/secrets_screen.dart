@@ -29,6 +29,12 @@ class SecretsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (accounts.isEmpty) {
+      return MessageView(
+        icon: Icons.inbox_outlined,
+        message: AppLocalizations.of(context).noAccounts,
+      );
+    }
     return ListenableBuilder(
       listenable: browser,
       builder: (BuildContext context, _) {

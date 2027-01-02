@@ -232,6 +232,12 @@ abstract class AppLocalizations {
   /// **'Choose an account'**
   String get chooseAccount;
 
+  /// No description provided for @noAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'No account is connected to the portal yet.'**
+  String get noAccounts;
+
   /// No description provided for @searchByName.
   ///
   /// In en, this message translates to:

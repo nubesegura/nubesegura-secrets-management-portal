@@ -30,6 +30,7 @@
   "practice": "Practice",
   "accountLabel": "Account",
   "chooseAccount": "Choose an account",
+  "noAccounts": "No account is connected to the portal yet.",
   "searchByName": "Search by name",
   "columnName": "Name",
   "columnDescription": "Description",
