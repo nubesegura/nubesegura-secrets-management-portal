@@ -25,6 +25,9 @@ class HistoryFilterFields extends StatelessWidget {
 
   static const double _width = 220;
 
+  /// A name and an ID on one line.
+  static const double _accountWidth = 360;
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -50,7 +53,9 @@ class HistoryFilterFields extends StatelessWidget {
       _choice<String>(
         l10n.accountLabel,
         f.account,
-        <(String, String)>[for (final Account a in accounts) (a.name, a.slug)],
+        <(String, String)>[
+          for (final Account a in accounts) (accountText(a), a.slug),
+        ],
         l10n,
         (String? account) => browser.filter(
           HistoryFilters(
@@ -117,7 +122,12 @@ class HistoryFilterFields extends StatelessWidget {
               for (final Widget field in fields)
                 field is ButtonStyleButton
                     ? field
-                    : SizedBox(width: _width, child: field),
+                    : SizedBox(
+                        width: field.key == ValueKey<String>(l10n.accountLabel)
+                            ? _accountWidth
+                            : _width,
+                        child: field,
+                      ),
             ],
           );
   }
@@ -133,6 +143,12 @@ class HistoryFilterFields extends StatelessWidget {
       key: ValueKey<String>(label),
       initialValue: value,
       isExpanded: true,
+      isDense: false,
+      itemHeight: null,
+      selectedItemBuilder: (BuildContext context) => <Widget>[
+        chosenText(l10n.allValues),
+        for (final (String name, T _) in options) chosenText(name),
+      ],
       decoration: InputDecoration(
         labelText: label,
         border: const OutlineInputBorder(),

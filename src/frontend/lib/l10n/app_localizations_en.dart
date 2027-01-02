@@ -94,11 +94,77 @@ class AppLocalizationsEn extends AppLocalizations {
   String get columnDescription => 'Description';
 
   @override
-  String get columnLastChange => 'Last change';
+  String get columnLastChange => 'Last change (UTC)';
+
+  @override
+  String lastChangeUtc(String date) {
+    return 'Last change (UTC) $date';
+  }
 
   @override
   String lastChange(String date) {
     return 'Last change $date';
+  }
+
+  @override
+  String ageMinutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count minutes ago',
+      one: '1 minute ago',
+      zero: 'just now',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String ageHours(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hours ago',
+      one: '1 hour ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String ageDays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count days ago',
+      one: '1 day ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String ageMonths(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count months ago',
+      one: '1 month ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String ageYears(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count years ago',
+      one: '1 year ago',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String dateAge(String date, String age) {
+    return '$date · $age';
   }
 
   @override

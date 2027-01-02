@@ -50,7 +50,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey<String>('Account')));
     await tester.pumpAndSettle();
-    await tapText(tester, 'Demo production');
+    await tapText(tester, 'Demo production - 210987654321');
     await tester.tap(find.byKey(const ValueKey<String>('Result')));
     await tester.pumpAndSettle();
     await tapText(tester, 'Rejected');

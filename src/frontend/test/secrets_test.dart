@@ -15,7 +15,7 @@ void main() {
     expect(find.text('Choose an account'), findsOneWidget);
     expect(h.to('/api/secrets'), isEmpty);
 
-    await chooseAccount(tester, 'Demo development');
+    await chooseAccount(tester, 'Demo development - 123456789012');
     expect(find.text('Development'), findsOneWidget);
     await chooseAccount(tester);
     expect(find.text('Production'), findsOneWidget);
@@ -40,7 +40,10 @@ void main() {
   ) async {
     await open(tester, Harness());
     await chooseAccount(tester);
-    expect(find.text('Demo database\nLast change 30 Dec 2026'), findsOneWidget);
+    expect(
+      find.text('Demo database\nLast change (UTC) 30 Dec 2026 · 1 day ago'),
+      findsOneWidget,
+    );
     expect(
       find.text('Rotates automatically: not changeable here'),
       findsOneWidget,
@@ -86,7 +89,7 @@ void main() {
       ..secrets = <Map<String, Object?>>[
         secretRow('demo/app/api', 'Demo API', null),
       ];
-    await chooseAccount(tester, 'Demo development');
+    await chooseAccount(tester, 'Demo development - 123456789012');
     expect(find.textContaining('The list is partial.'), findsOneWidget);
     h.secrets = <Map<String, Object?>>[];
     await chooseAccount(tester);
@@ -118,7 +121,7 @@ void main() {
     h
       ..listStatus = 403
       ..access = 'none';
-    await chooseAccount(tester, 'Demo development');
+    await chooseAccount(tester, 'Demo development - 123456789012');
 
     expect(find.textContaining('no access to this portal'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
@@ -135,7 +138,7 @@ void main() {
     await open(tester, h);
     await tester.tap(find.byKey(const ValueKey<String>('account')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Demo production').last);
+    await tester.tap(find.text('Demo production - 210987654321').last);
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 

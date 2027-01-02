@@ -94,6 +94,18 @@ def test_conditions_read_only_the_switches() -> None:
     assert refs(load().get("Conditions", {})) <= SWITCHES | {"SiteCertificateArn"}
 
 
+def test_develop_and_production_must_be_different_accounts() -> None:
+    template = load()
+    rule = template["Rules"]["ProductionValues"]
+
+    def passes(develop: str, production: str) -> bool:
+        values = {"DevelopAccountId": develop, "ProductionAccountId": production}
+        return all(value_of(item["Assert"], template, values) for item in rule["Assertions"])
+
+    assert rule["RuleCondition"] == {"Fn::Equals": [{"Ref": "Targets"}, "develop-and-production"]}
+    assert passes("111111111111", "222222222222") and not passes("111111111111", "111111111111")
+
+
 def test_without_targets_the_change_function_reaches_no_account() -> None:
     resources = built()["Resources"]
     role = resources["ChangeRole"]["Properties"]
@@ -173,6 +185,24 @@ def test_each_value_gives_exactly_its_accounts(targets: str, connected: list[str
         assert used <= {f"{account}AccountId" for account in connected}
     variables = resources["ChangeFunction"]["Properties"]["Environment"]["Variables"]
     assert {k for k in variables if k.endswith("_ACCOUNT_ID")} == {f"{a.upper()}_ACCOUNT_ID" for a in connected}
+
+
+@pytest.mark.parametrize(
+    ("targets", "accounts"),
+    [
+        ("none", {}),
+        ("practice", {"PRACTICE": "AWS::AccountId"}),
+        ("develop", {"DEVELOP": "DevelopAccountId"}),
+        ("develop-and-production", {"DEVELOP": "DevelopAccountId", "PRODUCTION": "ProductionAccountId"}),
+    ],
+)
+def test_the_history_function_is_told_the_id_of_each_connected_account(targets: str, accounts: dict[str, str]) -> None:
+    resources = built(targets=targets)["Resources"]
+    variables = resources["HistoryFunction"]["Properties"]["Environment"]["Variables"]
+
+    assert {k: v for k, v in variables.items() if k.endswith("_ACCOUNT_ID")} == {
+        f"{name}_ACCOUNT_ID": {"Ref": ref} for name, ref in accounts.items()
+    }
 
 
 def test_the_practice_role_trusts_the_change_role_in_two_statements() -> None:

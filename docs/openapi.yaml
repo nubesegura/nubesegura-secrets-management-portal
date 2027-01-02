@@ -37,7 +37,7 @@ paths:
                 access: secops
                 mode: accounts
                 accounts:
-                  - {slug: develop, name: Develop, environment: development}
+                  - {slug: develop, name: Develop, environment: development, account_id: '123456789012'}
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -454,13 +454,17 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [slug, name, environment]
+            required: [slug, name, environment, account_id]
             properties:
               slug:
                 $ref: '#/components/schemas/Slug'
               name: {type: string}
               environment:
                 $ref: '#/components/schemas/Environment'
+              account_id:
+                type: string
+                pattern: '^[0-9]{12}$'
+                description: ID of the account.
     SecretList:
       type: object
       additionalProperties: false

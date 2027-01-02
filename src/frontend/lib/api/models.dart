@@ -29,21 +29,36 @@ WhyNot? _whyNot(Object? name) =>
     name == null ? null : _named(WhyNot.values, name);
 
 class Account {
-  const Account(this.slug, this.name, this.environment);
+  const Account(this.slug, this.name, this.environment, {this.id});
 
-  factory Account.fromJson(Object? json) => switch (json) {
-    {
-      'slug': final String slug,
-      'name': final String name,
-      'environment': final Object? environment,
-    } =>
-      Account(slug, name, _named(Environment.values, environment)),
-    _ => _invalid(),
-  };
+  factory Account.fromJson(Object? json) {
+    if (json
+        case {
+              'slug': final String slug,
+              'name': final String name,
+              'environment': final Object? environment,
+            } &&
+            final Map<String, Object?> fields) {
+      // A server of another version may not send it.
+      final Object? id = fields['account_id'];
+      if (id is String?) {
+        return Account(
+          slug,
+          name,
+          _named(Environment.values, environment),
+          id: id,
+        );
+      }
+    }
+    _invalid();
+  }
 
   final String slug;
   final String name;
   final Environment environment;
+
+  /// The ID of the account in AWS.
+  final String? id;
 }
 
 /// The answer of `GET /api/session`.

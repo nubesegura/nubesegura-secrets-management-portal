@@ -216,6 +216,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         : environmentMark(context, environment);
     final String when = formatTime(r.time);
     final String secret = r.secret ?? l10n.notRead;
+    final String? account = accountTextOf(widget.accounts, r.account);
+    final Widget? where = account == null ? null : Text(account);
     return ListTile(
       key: ValueKey<String>(r.changeId),
       selected: widget.browser.selected?.changeId == r.changeId,
@@ -228,7 +230,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               Text(when),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[Text(secret), ?warning],
+                children: <Widget>[Text(secret), ?where, ?warning],
               ),
               mark,
             )
@@ -237,7 +239,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
           ? null
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[mark, ?warning, Text('${r.userName} - $when')],
+              children: <Widget>[
+                mark,
+                ?where,
+                ?warning,
+                Text('${r.userName} - $when'),
+              ],
             ),
     );
   }
