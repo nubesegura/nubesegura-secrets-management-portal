@@ -69,12 +69,6 @@ Parameters:
     NoEcho: true
     Default: ""
     AllowedPattern: "^$|^[0-9]{12}$"
-  OrganizationId:
-    Type: String
-    Description: ID of the organization, for the trust of the practice role. Required with Targets practice.
-    NoEcho: true
-    Default: ""
-    AllowedPattern: "^$|^o-[a-z0-9]{10,32}$"
   ProductionAccountId:
     Type: String
     Description: Production account. Required when Targets includes it.
@@ -93,11 +87,6 @@ Rules:
     Assertions:
       - Assert: !Not [!Equals [!Ref SamlMetadataUrl, ""]]
         AssertDescription: SamlMetadataUrl is required with LoginEnabled true.
-  PracticeValues:
-    RuleCondition: !Equals [!Ref Targets, practice]
-    Assertions:
-      - Assert: !Not [!Equals [!Ref OrganizationId, ""]]
-        AssertDescription: OrganizationId is required with Targets practice.
   DevelopValues:
     RuleCondition: !Or [!Equals [!Ref Targets, develop], !Equals [!Ref Targets, develop-and-production]]
     Assertions:
@@ -1253,6 +1242,7 @@ Resources:
                 aws:SecureTransport: "false"
 
   # The stand-in of the role of a target account: same trust and permissions, on the two practice secrets only.
+  # "${aws:ResourceOrgID}" is an IAM policy variable, the organization of this role: a plain string, never !Sub.
   PracticeRole:
     Type: AWS::IAM::Role
     Condition: ConnectsPractice
@@ -1272,7 +1262,7 @@ Resources:
             Action: sts:AssumeRole
             Condition:
               StringEquals:
-                aws:PrincipalOrgID: !Ref OrganizationId
+                aws:PrincipalOrgID: "${aws:ResourceOrgID}"
               StringLike:
                 sts:RoleSessionName: sp-*
                 sts:SourceIdentity: "?*"
@@ -1284,7 +1274,7 @@ Resources:
             Action: sts:SetSourceIdentity
             Condition:
               StringEquals:
-                aws:PrincipalOrgID: !Ref OrganizationId
+                aws:PrincipalOrgID: "${aws:ResourceOrgID}"
               StringLike:
                 sts:SourceIdentity: "?*"
       Policies:

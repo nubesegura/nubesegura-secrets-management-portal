@@ -129,6 +129,18 @@ class Harness {
   String mode = 'none';
   bool canEncrypt = true;
   bool complete = true;
+  List<Map<String, String>> accounts = <Map<String, String>>[
+    <String, String>{
+      'slug': 'develop',
+      'name': 'Demo development',
+      'environment': 'development',
+    },
+    <String, String>{
+      'slug': 'production',
+      'name': 'Demo production',
+      'environment': 'production',
+    },
+  ];
   List<Map<String, Object?>> secrets = <Map<String, Object?>>[
     secretRow('demo/app/database', 'Demo database', '2026-12-30T09:12:00Z'),
     secretRow('demo/app/api', 'Demo API', '2026-12-12T11:00:00Z'),
@@ -277,18 +289,7 @@ class Harness {
           'user_name': 'demo.user',
           'access': access,
           'mode': mode,
-          'accounts': <Object?>[
-            <String, String>{
-              'slug': 'develop',
-              'name': 'Demo development',
-              'environment': 'development',
-            },
-            <String, String>{
-              'slug': 'production',
-              'name': 'Demo production',
-              'environment': 'production',
-            },
-          ],
+          'accounts': accounts,
         });
       case '/api/secrets':
         await listGate?.future;

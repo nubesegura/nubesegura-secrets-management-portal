@@ -21,6 +21,20 @@ void main() {
     expect(find.text('Production'), findsOneWidget);
   });
 
+  testWidgets('with no account connected there is nothing to choose', (
+    WidgetTester tester,
+  ) async {
+    final Harness h = Harness()..accounts = <Map<String, String>>[];
+    await open(tester, h);
+    expect(
+      find.text('No account is connected to the portal yet.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey<String>('account')), findsNothing);
+    expect(find.text('Choose an account'), findsNothing);
+    expect(h.to('/api/secrets'), isEmpty);
+  });
+
   testWidgets('the list has description and date, and is searched by name', (
     WidgetTester tester,
   ) async {

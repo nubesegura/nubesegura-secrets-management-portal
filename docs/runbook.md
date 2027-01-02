@@ -17,7 +17,7 @@ and root. A stack operation from the console or your computer that touches them 
 last two; an administrator role is refused.
 
 Secrets of the environment `infra`: `ROLE_ARN`, `ALERT_EMAIL`, `IDENTITY_STORE_ID`, `INSTANCE_KEY_ARN`, `GROUP_IDS`
-(always); `SAML_METADATA_URL` (with `LoginEnabled` true); `ORGANIZATION_ID` (with `Targets` practice); `DEVELOP_ACCOUNT_ID`, `PRODUCTION_ACCOUNT_ID` (when `Targets`
+(always); `SAML_METADATA_URL` (with `LoginEnabled` true); `DEVELOP_ACCOUNT_ID`, `PRODUCTION_ACCOUNT_ID` (when `Targets`
 includes them). What is connected changes only in `parameters/org.json`: emptying a secret disconnects nothing.
 
 ### Set a secret
@@ -54,7 +54,7 @@ To close the portal at once:
 | Value | Accounts | Private values it needs |
 |---|---|---|
 | `none` | None | None |
-| `practice` | Two example secrets of the account of the portal | `ORGANIZATION_ID` |
+| `practice` | Two example secrets of the account of the portal | None |
 | `develop` | Develop | `DEVELOP_ACCOUNT_ID` |
 | `develop-and-production` | Develop and Production | `DEVELOP_ACCOUNT_ID`, `PRODUCTION_ACCOUNT_ID` |
 
@@ -74,6 +74,14 @@ Order:
 To undo a step, put the previous value back, then `deploy` and `apply`. To go back to `none`, the same with `none`: the
 portal loses the roles of the accounts, and the secrets, their tags and the history stay as they are. Deleting a secret
 of the environment `infra` disconnects nothing. Going back to `practice` creates the two example secrets again.
+From `practice` to `none`, the plan marks the same 5 resources of step 4 as deleted: that is expected.
+
+Turning `practice` on, the plan adds 5 resources and modifies the change role, both functions and what reads their ARNs
+(key, integrations, function policies). The 2 function policies can show **MAY BE REPLACED**, because CloudFormation
+cannot tell in advance that the ARN of a function stays the same. When it is turned on, a row marked **REPLACED** or **DELETED** means stop.
+After `apply`, list the secrets as SecOps: it is the first real use of the trust of the practice role. If the account is
+not available, read the error of the `AssumeRole` event in CloudTrail, which usually names the kind of policy that
+refused (trust policy or permissions boundary).
 
 Before leaving `practice`, prove two changes at the same time:
 

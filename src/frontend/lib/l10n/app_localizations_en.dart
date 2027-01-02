@@ -82,6 +82,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chooseAccount => 'Choose an account';
 
   @override
+  String get noAccounts => 'No account is connected to the portal yet.';
+
+  @override
   String get searchByName => 'Search by name';
 
   @override

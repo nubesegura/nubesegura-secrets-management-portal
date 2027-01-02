@@ -22,7 +22,6 @@ PRIVATE = {
     "INSTANCE_KEY_ARN": "arn:aws:kms:us-east-2:123456789012:key/abc",
     "GROUP_IDS": '{"SecOps":"g-one","Auditor":"g-two"}',
     "SAML_METADATA_URL": "https://example.com/metadata/x",
-    "ORGANIZATION_ID": "o-demo123456",
     "DEVELOP_ACCOUNT_ID": "210987654321",
     "PRODUCTION_ACCOUNT_ID": "123456789012",
 }
@@ -127,7 +126,6 @@ def test_every_private_parameter_of_the_templates_is_passed_and_masked(tmp_path:
     ("switches", "missing"),
     [
         ({"LoginEnabled": "true"}, "SAML_METADATA_URL"),
-        ({"Targets": "practice"}, "ORGANIZATION_ID"),
         ({"Targets": "develop"}, "DEVELOP_ACCOUNT_ID"),
         ({"Targets": "develop-and-production"}, "PRODUCTION_ACCOUNT_ID"),
     ],

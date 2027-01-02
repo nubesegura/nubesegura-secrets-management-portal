@@ -21,6 +21,7 @@ Future<void> _send(WidgetTester tester) async {
 
 final Map<String, Reach> _screens = <String, Reach>{
   'secrets_data': (WidgetTester tester, Harness h) => chooseAccount(tester),
+  'secrets_no_accounts': (WidgetTester tester, Harness h) async {},
   'secrets_account_not_available': (WidgetTester tester, Harness h) async {
     h.listStatus = 503;
     await chooseAccount(tester);
@@ -70,6 +71,10 @@ void main() {
     required ThemeMode mode,
   }) async {
     final Harness h = Harness();
+    // The accounts are read at login, so this state is set before.
+    if (name.startsWith('secrets_no_accounts')) {
+      h.accounts = <Map<String, String>>[];
+    }
     await open(tester, h, size: size, mode: mode);
     await reach(tester, h);
     // Without the blink of the cursor.

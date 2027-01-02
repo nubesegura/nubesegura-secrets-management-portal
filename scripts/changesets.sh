@@ -49,7 +49,7 @@ mask() {
   id="${INSTANCE_KEY_ARN:-}" && hide "${id##*/}"
   id="${SAML_METADATA_URL:-}" && hide "${id##*/}"
   # Needed only with their switch on, so they may be missing. An empty string is never masked.
-  for name in ORGANIZATION_ID DEVELOP_ACCOUNT_ID PRODUCTION_ACCOUNT_ID; do
+  for name in DEVELOP_ACCOUNT_ID PRODUCTION_ACCOUNT_ID; do
     [[ ! ${!name:-} =~ [[:space:]] ]] || die "The secret $name has a space or a line break"
     hide "${!name:-}"
   done
@@ -70,7 +70,6 @@ require_switches() {
   login="$(switch LoginEnabled)" || die "LoginEnabled is missing in parameters/org.json"
   targets="$(switch Targets)" || die "Targets is missing in parameters/org.json"
   [[ $login != true ]] || needed+=(SAML_METADATA_URL)
-  [[ $targets != practice ]] || needed+=(ORGANIZATION_ID)
   [[ $targets != develop* ]] || needed+=(DEVELOP_ACCOUNT_ID)
   [[ $targets != develop-and-production ]] || needed+=(PRODUCTION_ACCOUNT_ID)
   for name in "${needed[@]}"; do
@@ -132,7 +131,7 @@ parameters() { # parameters <app|edge> <CREATE|UPDATE>
     (with_entries(.value |= (if type == "array" then join(",") else tostring end))
       + ({AlertEmail: $ENV.ALERT_EMAIL, SamlMetadataUrl: $ENV.SAML_METADATA_URL,
           IdentityStoreId: $ENV.IDENTITY_STORE_ID, InstanceKeyArn: $ENV.INSTANCE_KEY_ARN, GroupIds: $ENV.GROUP_IDS,
-          OrganizationId: $ENV.ORGANIZATION_ID, DevelopAccountId: $ENV.DEVELOP_ACCOUNT_ID, ProductionAccountId: $ENV.PRODUCTION_ACCOUNT_ID,
+          DevelopAccountId: $ENV.DEVELOP_ACCOUNT_ID, ProductionAccountId: $ENV.PRODUCTION_ACCOUNT_ID,
           DistributionId: $ENV.DISTRIBUTION_ID, SiteCertificateArn: $ENV.SITE_CERTIFICATE_ARN}
           | with_entries(select((.value // "") != "")))) as $values
     | [$declared[] as $key
