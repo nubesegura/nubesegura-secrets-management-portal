@@ -1,5 +1,5 @@
 {
-  "LoginEnabled": "false",
+  "LoginEnabled": "true",
   "Targets": "none",
   "SiteDomainName": "secrets.nube-segura.com",
   "AddressStage": "none",
