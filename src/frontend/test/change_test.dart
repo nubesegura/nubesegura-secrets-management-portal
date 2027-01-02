@@ -75,7 +75,10 @@ void main() {
     expect(h.guarded, isTrue);
 
     await tapText(tester, 'Review change');
-    expect(find.text('Demo production - Production'), findsWidgets);
+    expect(
+      find.text('Demo production - 210987654321 - Production'),
+      findsWidgets,
+    );
     expect(find.text('Change: One key: password'), findsOneWidget);
     expect(find.text('There is no second approval.'), findsOneWidget);
     // A double press.

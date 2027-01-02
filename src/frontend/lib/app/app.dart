@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/age.dart';
 import '../api/api_client.dart';
 import '../api/history_browser.dart';
 import '../api/load_controller.dart';
@@ -30,6 +31,7 @@ class PortalApp extends StatefulWidget {
     this.clipboard = _noClipboard,
     this.guard = _noGuard,
     this.themeMode = ThemeMode.system,
+    this.clock = DateTime.now,
   });
 
   final Session session;
@@ -38,6 +40,7 @@ class PortalApp extends StatefulWidget {
   final UnloadGuard guard;
   final ClipboardBlock clipboard;
   final ThemeMode themeMode;
+  final Clock clock;
 
   static void _noGuard({required bool ask}) {}
   static void _noClipboard({required bool block}) {}
@@ -261,6 +264,7 @@ class _PortalAppState extends State<PortalApp> {
                   Loaded<SessionInfo>(:final SessionInfo data) => SecretsScreen(
                     browser: secrets,
                     accounts: data.accounts,
+                    clock: widget.clock,
                     onOpen: (SecretItem item) {
                       open.open(secrets.account!, item);
                       context.go(changePath);
@@ -292,6 +296,7 @@ class _PortalAppState extends State<PortalApp> {
                     clipboard: widget.clipboard,
                     onBack: () => context.go(secretsPath),
                     onHistory: () => context.go(historyPath),
+                    clock: widget.clock,
                   ),
                 ),
               ],

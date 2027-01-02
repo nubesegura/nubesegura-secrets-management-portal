@@ -134,11 +134,13 @@ class Harness {
       'slug': 'develop',
       'name': 'Demo development',
       'environment': 'development',
+      'account_id': '123456789012',
     },
     <String, String>{
       'slug': 'production',
       'name': 'Demo production',
       'environment': 'production',
+      'account_id': '210987654321',
     },
   ];
   List<Map<String, Object?>> secrets = <Map<String, Object?>>[
@@ -189,6 +191,7 @@ class Harness {
     guard: ({required bool ask}) => guarded = ask,
     clipboard: ({required bool block}) => copyBlocked = block,
     themeMode: mode,
+    clock: () => now,
   );
 
   Future<Envelope> _seal({

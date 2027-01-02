@@ -23,6 +23,6 @@ def build_history(
             clock=lambda: datetime.now(UTC),
             monotonic=time.monotonic,
         )
-        return history_app(authorizer, settings.mode, settings.accounts, read)
+        return history_app(authorizer, settings.mode, settings.accounts, settings.account_ids, read)
 
     return build(environ, wire, directory)

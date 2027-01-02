@@ -259,14 +259,56 @@ abstract class AppLocalizations {
   /// No description provided for @columnLastChange.
   ///
   /// In en, this message translates to:
-  /// **'Last change'**
+  /// **'Last change (UTC)'**
   String get columnLastChange;
+
+  /// No description provided for @lastChangeUtc.
+  ///
+  /// In en, this message translates to:
+  /// **'Last change (UTC) {date}'**
+  String lastChangeUtc(String date);
 
   /// No description provided for @lastChange.
   ///
   /// In en, this message translates to:
   /// **'Last change {date}'**
   String lastChange(String date);
+
+  /// No description provided for @ageMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{just now} =1{1 minute ago} other{{count} minutes ago}}'**
+  String ageMinutes(int count);
+
+  /// No description provided for @ageHours.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 hour ago} other{{count} hours ago}}'**
+  String ageHours(int count);
+
+  /// No description provided for @ageDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 day ago} other{{count} days ago}}'**
+  String ageDays(int count);
+
+  /// No description provided for @ageMonths.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 month ago} other{{count} months ago}}'**
+  String ageMonths(int count);
+
+  /// No description provided for @ageYears.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 year ago} other{{count} years ago}}'**
+  String ageYears(int count);
+
+  /// No description provided for @dateAge.
+  ///
+  /// In en, this message translates to:
+  /// **'{date} · {age}'**
+  String dateAge(String date, String age);
 
   /// No description provided for @noSecrets.
   ///

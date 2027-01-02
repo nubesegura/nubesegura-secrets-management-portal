@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/age.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../app/app_theme.dart';
@@ -11,6 +12,40 @@ String formatDay(DateTime time) => DateFormat('d MMM y').format(time.toUtc());
 
 String formatTime(DateTime time) =>
     '${DateFormat('d MMM y HH:mm').format(time.toUtc())} UTC';
+
+/// How every screen names an account.
+String accountText(Account account) =>
+    account.id == null ? account.name : '${account.name} - ${account.id}';
+
+/// The account of a record. One that is not connected any more is known only
+/// by its slug; null when the record names none.
+String? accountTextOf(List<Account> accounts, String? slug) =>
+    accounts
+        .where((Account a) => a.slug == slug)
+        .map(accountText)
+        .firstOrNull ??
+    slug;
+
+/// The chosen value of a dropdown that is not dense, as tall as its text.
+Widget chosenText(String text) =>
+    Align(alignment: AlignmentDirectional.centerStart, child: Text(text));
+
+/// [date] followed by how long ago [then] was.
+String dateWithAge(
+  AppLocalizations l10n,
+  String date,
+  DateTime then,
+  DateTime now,
+) {
+  final Age age = ageOf(then, now);
+  return l10n.dateAge(date, switch (age.unit) {
+    AgeUnit.minutes => l10n.ageMinutes(age.count),
+    AgeUnit.hours => l10n.ageHours(age.count),
+    AgeUnit.days => l10n.ageDays(age.count),
+    AgeUnit.months => l10n.ageMonths(age.count),
+    AgeUnit.years => l10n.ageYears(age.count),
+  });
+}
 
 String whyNotText(AppLocalizations l10n, WhyNot why) => switch (why) {
   WhyNot.rotates => l10n.whyRotates,

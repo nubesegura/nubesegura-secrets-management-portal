@@ -87,7 +87,9 @@ def _shown(record: Record) -> dict[str, Any]:
     }
 
 
-def history_app(authorizer: Authorizer, mode: str, accounts: Sequence[Account], read: ReadHistory) -> App:
+def history_app(
+    authorizer: Authorizer, mode: str, accounts: Sequence[Account], account_ids: Mapping[str, str], read: ReadHistory
+) -> App:
     def session(event: Mapping[str, Any], caller: Caller, decision: Decision) -> Response:
         if event.get("queryStringParameters"):
             return error(400, "bad_request", event)
@@ -98,7 +100,7 @@ def history_app(authorizer: Authorizer, mode: str, accounts: Sequence[Account], 
                 "user_name": caller.user_name,
                 "access": decision.access.name.lower(),
                 "mode": mode,
-                "accounts": [asdict(account) for account in shown],
+                "accounts": [asdict(account) | {"account_id": account_ids[account.slug]} for account in shown],
             },
         )
 

@@ -89,14 +89,8 @@ class RecordView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String? slug = record.account;
     final String account =
-        accounts
-            .where((Account a) => a.slug == slug)
-            .map((Account a) => a.name)
-            .firstOrNull ??
-        slug ??
-        l10n.notRead;
+        accountTextOf(accounts, record.account) ?? l10n.notRead;
     final Environment? environment = record.practice
         ? Environment.practice
         : record.environment;

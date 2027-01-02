@@ -97,6 +97,8 @@ Rules:
     Assertions:
       - Assert: !Not [!Equals [!Ref ProductionAccountId, ""]]
         AssertDescription: ProductionAccountId is required when Targets includes Production.
+      - Assert: !Not [!Equals [!Ref DevelopAccountId, !Ref ProductionAccountId]]
+        AssertDescription: DevelopAccountId and ProductionAccountId must be different accounts.
   OwnAddressValues:
     RuleCondition: !Or [!Equals [!Ref AddressStage, both], !Equals [!Ref AddressStage, own]]
     Assertions:
@@ -935,6 +937,10 @@ Resources:
           MODE: !FindInMap [TargetsMap, !Ref Targets, Mode]
           ACCOUNT_SLUGS: !FindInMap [TargetsMap, !Ref Targets, Slugs]
           RECORDS_TABLE: !Ref RecordsTable
+          # The site shows the ID of each connected account next to its name.
+          PRACTICE_ACCOUNT_ID: !If [ConnectsPractice, !Ref "AWS::AccountId", !Ref "AWS::NoValue"]
+          DEVELOP_ACCOUNT_ID: !If [ConnectsDevelop, !Ref DevelopAccountId, !Ref "AWS::NoValue"]
+          PRODUCTION_ACCOUNT_ID: !If [ConnectsProduction, !Ref ProductionAccountId, !Ref "AWS::NoValue"]
       Tags:
         team-owner: nube-segura
         project-name: nubesegura-secrets-management-portal

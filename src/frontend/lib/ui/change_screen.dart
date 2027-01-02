@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api/age.dart';
 import '../api/api_client.dart';
 import '../api/change_rules.dart';
 import '../api/load_controller.dart';
@@ -50,6 +51,7 @@ class ChangeScreen extends StatefulWidget {
     required this.clipboard,
     required this.onBack,
     required this.onHistory,
+    required this.clock,
   });
 
   final ApiClient api;
@@ -59,6 +61,7 @@ class ChangeScreen extends StatefulWidget {
   final ClipboardBlock clipboard;
   final VoidCallback onBack;
   final VoidCallback onHistory;
+  final Clock clock;
 
   @override
   State<ChangeScreen> createState() => _ChangeScreenState();
@@ -178,7 +181,7 @@ class _ChangeScreenState extends State<ChangeScreen> {
         account: environmentMark(
           context,
           _account.environment,
-          name: _account.name,
+          name: accountText(_account),
         ),
         secret: _item.name,
         way: switch (change.way) {
@@ -304,9 +307,22 @@ class _ChangeScreenState extends State<ChangeScreen> {
               environmentMark(
                 context,
                 _account.environment,
-                name: _account.name,
+                name: accountText(_account),
               ),
               gap,
+              if (_item.lastChanged case final DateTime changed) ...<Widget>[
+                Text(
+                  l10n.lastChange(
+                    dateWithAge(
+                      l10n,
+                      formatTime(changed),
+                      changed,
+                      widget.clock(),
+                    ),
+                  ),
+                ),
+                gap,
+              ],
               Text(l10n.currentValueHidden),
               gap,
               Text(l10n.whatToChange),

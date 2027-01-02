@@ -38,6 +38,50 @@ def test_session(directory: Directory, user: str, access: str, accounts: list[st
     assert [account["slug"] for account in answer["accounts"]] == accounts
 
 
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({}, {"develop": "111111111111", "production": "222222222222"}),
+        (
+            {"MODE": "practice", "ACCOUNT_SLUGS": "practice", "PRACTICE_ACCOUNT_ID": "123456789012"},
+            {"practice": "123456789012"},
+        ),
+    ],
+)
+def test_session_gives_the_id_of_each_account_only_with_access(
+    directory: Directory, changes: dict[str, str], expected: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    app = build_history(environment(**changes), directory)
+    listed = body(app(event("GET /api/session", "IdentityCenter_aud")))["accounts"]
+    assert {account["slug"]: account["account_id"] for account in listed} == expected
+    refused = app(event("GET /api/session", "IdentityCenter_dev"))["body"]
+    logged = capsys.readouterr().out
+    assert not any(account_id in refused + logged for account_id in expected.values())
+
+
+@pytest.mark.parametrize(
+    ("changes", "variable"),
+    [
+        ({"DEVELOP_ACCOUNT_ID": ""}, "DEVELOP_ACCOUNT_ID"),
+        ({"PRODUCTION_ACCOUNT_ID": "12345678901x"}, "PRODUCTION_ACCOUNT_ID"),
+        ({"PRODUCTION_ACCOUNT_ID": "111111111111"}, "PRODUCTION_ACCOUNT_ID"),
+        ({"MODE": "practice", "ACCOUNT_SLUGS": "practice"}, "PRACTICE_ACCOUNT_ID"),
+        (
+            {"MODE": "practice", "ACCOUNT_SLUGS": "practice", "PRACTICE_ACCOUNT_ID": "1234567890123"},
+            "PRACTICE_ACCOUNT_ID",
+        ),
+    ],
+)
+def test_history_closes_on_a_wrong_account_id(
+    directory: Directory, changes: dict[str, str], variable: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    response = build_history(environment(**changes), directory)(event("GET /api/session"))
+    logged = capsys.readouterr().out
+    assert (response["statusCode"], directory.lookups) == (500, 0)
+    assert variable in logged
+    assert not any(value and value in logged for name, value in changes.items() if name.endswith("_ID"))
+
+
 def test_session_of_a_closed_portal_and_unknown_fields(directory: Directory) -> None:
     app = build_history(environment(MODE="none", ACCOUNT_SLUGS=""), directory)
     assert body(app(event("GET /api/session")))["accounts"] == []

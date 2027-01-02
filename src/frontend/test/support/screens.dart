@@ -29,7 +29,7 @@ Future<void> tapText(WidgetTester tester, String text) async {
 
 Future<void> chooseAccount(
   WidgetTester tester, [
-  String name = 'Demo production',
+  String name = 'Demo production - 210987654321',
 ]) async {
   await tester.tap(find.byKey(const ValueKey<String>('account')));
   await tester.pumpAndSettle();

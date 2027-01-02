@@ -34,11 +34,70 @@
   "searchByName": "Search by name",
   "columnName": "Name",
   "columnDescription": "Description",
-  "columnLastChange": "Last change",
+  "columnLastChange": "Last change (UTC)",
+  "lastChangeUtc": "Last change (UTC) {date}",
+  "@lastChangeUtc": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "lastChange": "Last change {date}",
   "@lastChange": {
     "placeholders": {
       "date": {
+        "type": "String"
+      }
+    }
+  },
+  "ageMinutes": "{count, plural, =0{just now} =1{1 minute ago} other{{count} minutes ago}}",
+  "@ageMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ageHours": "{count, plural, =1{1 hour ago} other{{count} hours ago}}",
+  "@ageHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ageDays": "{count, plural, =1{1 day ago} other{{count} days ago}}",
+  "@ageDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ageMonths": "{count, plural, =1{1 month ago} other{{count} months ago}}",
+  "@ageMonths": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ageYears": "{count, plural, =1{1 year ago} other{{count} years ago}}",
+  "@ageYears": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dateAge": "{date} · {age}",
+  "@dateAge": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "age": {
         "type": "String"
       }
     }

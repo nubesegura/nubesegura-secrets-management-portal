@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/age.dart';
 import '../api/load_controller.dart';
 import '../api/models.dart';
 import '../api/secrets_browser.dart';
@@ -17,11 +18,13 @@ class SecretsScreen extends StatelessWidget {
     required this.browser,
     required this.accounts,
     required this.onOpen,
+    required this.clock,
   });
 
   final SecretsBrowser browser;
   final List<Account> accounts;
   final ValueChanged<SecretItem> onOpen;
+  final Clock clock;
 
   /// From this width the list has columns.
   static const double _columnsWidth = 600;
@@ -53,6 +56,13 @@ class SecretsScreen extends StatelessWidget {
                     key: const ValueKey<String>('account'),
                     initialValue: account?.slug,
                     isExpanded: true,
+                    // A long account takes the lines it needs.
+                    isDense: false,
+                    itemHeight: null,
+                    selectedItemBuilder: (BuildContext context) => <Widget>[
+                      for (final Account a in accounts)
+                        chosenText(accountText(a)),
+                    ],
                     decoration: InputDecoration(
                       labelText: l10n.accountLabel,
                       border: const OutlineInputBorder(),
@@ -61,7 +71,7 @@ class SecretsScreen extends StatelessWidget {
                       for (final Account a in accounts)
                         DropdownMenuItem<String>(
                           value: a.slug,
-                          child: Text(a.name),
+                          child: Text(accountText(a)),
                         ),
                     ],
                     onChanged: (String? slug) => browser.choose(
@@ -192,7 +202,9 @@ class SecretsScreen extends StatelessWidget {
     final WhyNot? why = s.whyNot;
     final String? note = why == null ? s.description : whyNotText(l10n, why);
     final DateTime? changed = s.lastChanged;
-    final String day = changed == null ? '' : formatDay(changed);
+    final String day = changed == null
+        ? ''
+        : dateWithAge(l10n, formatDay(changed), changed, clock());
     return ListTile(
       key: ValueKey<String>(s.secret),
       enabled: why == null,
@@ -205,7 +217,7 @@ class SecretsScreen extends StatelessWidget {
           : Text(
               <String>[
                 ?note,
-                if (day.isNotEmpty) l10n.lastChange(day),
+                if (day.isNotEmpty) l10n.lastChangeUtc(day),
               ].join('\n'),
             ),
       trailing: why == null
