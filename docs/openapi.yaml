@@ -199,7 +199,7 @@ paths:
   /api/history:
     get:
       operationId: getHistory
-      summary: Records of the attempts
+      summary: Records of the attempts and of the edits of the register
       description: >-
         For the groups `SecOps` and `Auditor`. Newest first, at most 50 records a page. A record meets every filter
         given. A page can have few records or none and still have `next`.
@@ -228,6 +228,11 @@ paths:
           in: query
           schema:
             $ref: '#/components/schemas/Result'
+        - name: type
+          in: query
+          description: >-
+            Only changes of secrets or only edits of renewals; without it, both. With `result`, no edit is returned.
+          schema: {type: string, enum: [changes, renewals]}
         - name: cursor
           in: query
           description: The `next` of the previous page.
@@ -244,7 +249,8 @@ paths:
                 $ref: '#/components/schemas/HistoryPage'
               example:
                 records:
-                  - change_id: 00000000-0000-4000-8000-000000000001
+                  - kind: change
+                    change_id: 00000000-0000-4000-8000-000000000001
                     time: '2026-12-31T15:04:05Z'
                     user_name: demo.user
                     account: develop
@@ -257,6 +263,25 @@ paths:
                     cause: null
                     notice: sent
                     practice: false
+                  - kind: renewal
+                    change_id: 00000000-0000-4000-8000-000000000002
+                    time: '2026-12-31T09:12:00Z'
+                    user_name: demo.user
+                    account: develop
+                    environment: development
+                    secret: demo/app/api
+                    reason: The vendor moved the date
+                    way: null
+                    key_name: null
+                    result: null
+                    cause: null
+                    notice: not_confirmed
+                    practice: false
+                    action: edit
+                    period_before: 90
+                    period_after: 60
+                    date_before: '2027-01-14'
+                    date_after: '2027-03-03'
                 searched_until: '2026-12-01T00:00:00Z'
                 next: null
         '400':
@@ -280,6 +305,145 @@ paths:
                 $ref: '#/components/schemas/HistoryUnavailableError'
               example:
                 error: {code: history_not_available, reference: example-request-id}
+  /api/renewals:
+    get:
+      operationId: getRenewals
+      summary: The register of renewals
+      description: >-
+        For the groups `SecOps` and `Auditor`. It takes no parameter. The whole register, ordered by `next_date`,
+        `account` and `secret`.
+      responses:
+        '200':
+          description: The entries. `complete` is `false` above 5,000 entries or after 2 seconds of reading.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenewalList'
+              example:
+                today: '2027-01-02'
+                complete: true
+                entries:
+                  - account: develop
+                    account_name: Develop
+                    environment: development
+                    secret: demo/app/api-AbCdEf
+                    name: demo/app/api
+                    period_days: 90
+                    next_date: '2027-01-14'
+                    days_left: 12
+                    start_day: '2026-10-16'
+                    version: 00000000-0000-4000-8000-000000000001
+                    edited_by: demo.user
+                    edited_at: '2026-10-16T09:12:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoAccess'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: The register cannot be read, or the groups could not be checked. Never an empty list.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenewalsUnavailableError'
+              example:
+                error: {code: renewals_not_available, reference: example-request-id}
+    post:
+      operationId: editRenewals
+      summary: Register, edit or remove an entry
+      description: >-
+        For the group `SecOps` only, checked at each request. The body has 4,096 bytes at most. The entry and its record
+        are saved together or not at all. The same `edit_id` with the same person, action, account, secret, reason,
+        period and date answers 200 with the entry as it is now (`null` for `remove`) without writing again. A page that
+        gets no answer, a 502 or a 504 waits 2 seconds and sends the same body once more.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenewalEdit'
+            example:
+              edit_id: 00000000-0000-4000-8000-000000000002
+              action: edit
+              account: develop
+              secret: demo/app/api-AbCdEf
+              version: 00000000-0000-4000-8000-000000000001
+              period_days: 60
+              next_date: '2027-03-03'
+              reason: The vendor moved the date
+      responses:
+        '200':
+          description: Saved. `entry` is `null` after `remove`.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenewalSaved'
+        '400':
+          description: >-
+            `bad_request` (shape, period, unknown action or account, `edit_id` already used for something else),
+            `date_invalid` (day out of range) or `reason_invalid` (missing or of another length). Nothing saved.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenewalInvalidError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NoAccess'
+        '404':
+          description: '`register` of a secret without the tag, deleted or that does not exist. Nothing saved.'
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretNotAvailableError'
+        '409':
+          description: >-
+            `not_changeable` (`register` of a secret that rotates, is managed or is a replica), `already_registered` or
+            `changed_meanwhile` (also an entry that is gone). Nothing saved.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenewalConflictError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: >-
+            `access_not_verified`, `account_not_available` (also `edit` of an account that is not connected) or
+            `not_recorded`: nothing saved. `not_confirmed`: it may be saved.
+          headers:
+            cache-control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenewalUnavailableError'
+              example:
+                error: {code: not_confirmed, reference: example-request-id}
 components:
   securitySchemes:
     idToken:
@@ -421,6 +585,161 @@ components:
       allOf:
         - $ref: '#/components/schemas/ErrorBody'
         - properties: {error: {properties: {code: {enum: [history_not_available, access_not_verified]}}}}
+    RenewalsUnavailableError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties: {error: {properties: {code: {enum: [renewals_not_available, access_not_verified]}}}}
+    RenewalInvalidError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties: {error: {properties: {code: {enum: [bad_request, date_invalid, reason_invalid]}}}}
+    RenewalConflictError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties:
+            error: {properties: {code: {enum: [not_changeable, already_registered, changed_meanwhile]}}}
+    RenewalUnavailableError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorBody'
+        - properties:
+            error:
+              properties:
+                code: {enum: [access_not_verified, account_not_available, not_recorded, not_confirmed]}
+    Period:
+      type: integer
+      enum: [30, 60, 90, 180, 365]
+    RenewalEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - account
+        - account_name
+        - environment
+        - secret
+        - name
+        - period_days
+        - next_date
+        - days_left
+        - start_day
+        - version
+        - edited_by
+        - edited_at
+      properties:
+        account:
+          $ref: '#/components/schemas/Slug'
+        account_name: {type: string}
+        environment:
+          $ref: '#/components/schemas/Environment'
+        secret:
+          type: string
+          description: Name with the suffix of AWS.
+        name: {type: string}
+        period_days:
+          $ref: '#/components/schemas/Period'
+        next_date: {type: string, format: date}
+        days_left:
+          type: integer
+          description: '`next_date` minus `today`; negative when overdue.'
+        start_day: {type: string, format: date}
+        version:
+          type: string
+          description: New at each write. An edit names the one that it saw.
+        edited_by: {type: string}
+        edited_at:
+          $ref: '#/components/schemas/Timestamp'
+    RenewalList:
+      type: object
+      additionalProperties: false
+      required: [today, complete, entries]
+      properties:
+        today:
+          type: string
+          format: date
+          description: Day of the server, in UTC.
+        complete: {type: boolean}
+        entries:
+          type: array
+          maxItems: 5000
+          items:
+            $ref: '#/components/schemas/RenewalEntry'
+    RenewalEdit:
+      type: object
+      description: Every field of the action is required and no other is admitted.
+      oneOf:
+        - $ref: '#/components/schemas/RenewalRegister'
+        - $ref: '#/components/schemas/RenewalChange'
+        - $ref: '#/components/schemas/RenewalRemove'
+    EditId:
+      type: string
+      format: uuid
+      pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+    NextDate:
+      type: string
+      format: date
+      description: From today to today plus 730 days.
+    EditReason:
+      type: string
+      minLength: 10
+      maxLength: 500
+      description: Counted in Unicode code points. Visible in the history.
+    RenewalRegister:
+      type: object
+      additionalProperties: false
+      required: [edit_id, action, account, secret, period_days, next_date]
+      properties:
+        edit_id:
+          $ref: '#/components/schemas/EditId'
+        action: {const: register}
+        account:
+          $ref: '#/components/schemas/Slug'
+        secret: {type: string, minLength: 1}
+        period_days:
+          $ref: '#/components/schemas/Period'
+        next_date:
+          $ref: '#/components/schemas/NextDate'
+    RenewalChange:
+      type: object
+      additionalProperties: false
+      required: [edit_id, action, account, secret, version, period_days, next_date, reason]
+      properties:
+        edit_id:
+          $ref: '#/components/schemas/EditId'
+        action: {const: edit}
+        account:
+          $ref: '#/components/schemas/Slug'
+        secret: {type: string, minLength: 1}
+        version: {type: string, minLength: 1, maxLength: 64}
+        period_days:
+          $ref: '#/components/schemas/Period'
+        next_date:
+          $ref: '#/components/schemas/NextDate'
+        reason:
+          $ref: '#/components/schemas/EditReason'
+    RenewalRemove:
+      type: object
+      additionalProperties: false
+      required: [edit_id, action, account, secret, version, reason]
+      properties:
+        edit_id:
+          $ref: '#/components/schemas/EditId'
+        action: {const: remove}
+        account:
+          $ref: '#/components/schemas/Slug'
+        secret: {type: string, minLength: 1}
+        version: {type: string, minLength: 1, maxLength: 64}
+        reason:
+          $ref: '#/components/schemas/EditReason'
+    RenewalSaved:
+      type: object
+      additionalProperties: false
+      required: [edit_id, entry]
+      properties:
+        edit_id:
+          $ref: '#/components/schemas/EditId'
+        entry:
+          oneOf:
+            - $ref: '#/components/schemas/RenewalEntry'
+            - type: 'null'
     Slug:
       type: string
       enum: [practice, develop, production]
@@ -641,7 +960,9 @@ components:
           type: array
           maxItems: 50
           items:
-            $ref: '#/components/schemas/Record'
+            oneOf:
+              - $ref: '#/components/schemas/Record'
+              - $ref: '#/components/schemas/EditRecord'
         searched_until:
           $ref: '#/components/schemas/Timestamp'
         next:
@@ -655,6 +976,7 @@ components:
         stored code that is not known is read as absent: `result` `unknown`, or a `null` cause.
       additionalProperties: false
       required:
+        - kind
         - change_id
         - time
         - user_name
@@ -669,6 +991,7 @@ components:
         - notice
         - practice
       properties:
+        kind: {const: change}
         change_id:
           type: string
           format: uuid
@@ -713,3 +1036,58 @@ components:
               oneOf:
                 - $ref: '#/components/schemas/UnknownCause'
                 - type: 'null'
+    EditRecord:
+      type: object
+      description: >-
+        An edit of the register, which exists only if it was applied. `secret` is the name without the suffix. `way`,
+        `key_name`, `result` and `cause` are always `null` and `notice` is `not_confirmed`, so that a page that only
+        knows changes can read the list. What does not exist in the edit is `null`: `reason` and the "before" in
+        `register`, the "after" in `remove`.
+      additionalProperties: false
+      required:
+        - kind
+        - change_id
+        - time
+        - user_name
+        - account
+        - environment
+        - secret
+        - way
+        - key_name
+        - reason
+        - result
+        - cause
+        - notice
+        - practice
+        - action
+        - period_before
+        - period_after
+        - date_before
+        - date_after
+      properties:
+        kind: {const: renewal}
+        change_id:
+          $ref: '#/components/schemas/EditId'
+        time:
+          $ref: '#/components/schemas/Timestamp'
+        user_name: {type: string}
+        account:
+          $ref: '#/components/schemas/Slug'
+        environment:
+          $ref: '#/components/schemas/Environment'
+        secret: {type: string}
+        way: {type: 'null'}
+        key_name: {type: 'null'}
+        reason: {type: [string, 'null']}
+        result: {type: 'null'}
+        cause: {type: 'null'}
+        notice: {const: not_confirmed}
+        practice: {type: boolean}
+        action:
+          type: string
+          enum: [register, edit, remove]
+          description: Later versions can add actions.
+        period_before: {type: [integer, 'null']}
+        period_after: {type: [integer, 'null']}
+        date_before: {type: [string, 'null'], format: date}
+        date_after: {type: [string, 'null'], format: date}

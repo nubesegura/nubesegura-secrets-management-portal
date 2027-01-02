@@ -12,8 +12,8 @@ a chat. Stacks: `stk-useast2-secretsportal-app-org` (`us-east-2`) and `stk-useas
    again and find out who wrote to the bucket. `deploy` stops the same way if the template of its change set is not
    the one that it packaged.
 
-The policies of the records table and of the topic of attempts reserve their management to the deploy role, break-glass
-and root. A stack operation from the console or your computer that touches them (rollback, deletion) needs one of the
+The policies of the records table, of the register table and of the topic of attempts reserve their management to the
+deploy role, break-glass and root. A stack operation from the console or your computer that touches them (rollback, deletion) needs one of the
 last two; an administrator role is refused.
 
 Secrets of the environment `infra`: `ROLE_ARN`, `ALERT_EMAIL`, `IDENTITY_STORE_ID`, `INSTANCE_KEY_ARN`, `GROUP_IDS`
@@ -110,9 +110,9 @@ Do these in order. Emptying the bucket needs the break-glass role, and so do the
 4. Turn off the termination protection of both stacks, and the deletion protection where it blocks the deletion.
 5. Empty the bucket of the site, all versions included.
 6. Delete the application stack first, with the break-glass role (for the topic of attempts), then the edge stack: the
-   distribution uses the site certificate. The table and
+   distribution uses the site certificate. The two tables and
    the user pool are retained, and the key waits 30 days. Repeat a deletion that fails.
-7. Open the policy of the table and delete it and the user pool. The records are lost.
+7. Open the policy of each table and delete them and the user pool. The records and the register are lost.
 8. Once the certificates are deleted, ask for the removal of the validation records.
 
 ## Own address
@@ -121,8 +121,8 @@ Do these in order. Emptying the bucket needs the break-glass role, and so do the
 (`<site>`); its API is `api.secrets.nube-segura.com` (`<api>`). Each change is one word in a pull request into `main`,
 then `deploy` and `apply`.
 
-Stop, and do not `apply`, if a plan shows the user pool, login domain, identity provider, client, distribution, API or
-records table as replaced, may be replaced or deleted.
+Stop, and do not `apply`, if a plan shows the user pool, login domain, identity provider, client, distribution, API,
+records table or register table as replaced, may be replaced or deleted.
 
 | Stage | `<site>` on CloudFront | API origin | `execute-api` | Sign-in works on |
 |---|---|---|---|---|
@@ -171,9 +171,9 @@ aws sns confirm-subscription --profile <profile> --region <region> --topic-arn <
 
 ## First creation fails
 
-CloudFormation deletes what it created. The deletion protection of the table and of the user pool, or the policy of the
-table, can stop it: the stack stays in `ROLLBACK_FAILED` and `apply` refuses to continue. Everything is empty at this
-point. With the break-glass role:
+CloudFormation deletes what it created. The deletion protection of the tables and of the user pool, or the policies of the
+tables, can stop it: the stack stays in `ROLLBACK_FAILED` and `apply` refuses to continue. Everything is empty at this
+point. With the break-glass role, for each table that is left:
 
 ```bash
 aws dynamodb delete-resource-policy --profile <break-glass> --region us-east-2 --resource-arn <table ARN>
@@ -184,10 +184,21 @@ aws dynamodb delete-table --profile <break-glass> --region us-east-2 --table-nam
 Do the same for a user pool that is left (deactivate its deletion protection in the console, then delete it), delete
 the stack and run `deploy` again. A stack in `ROLLBACK_COMPLETE` is only deleted.
 
+A failed **update** that created the register table goes back to the previous version, `UPDATE_ROLLBACK_COMPLETE`, and
+can leave the table: the next plan then fails because the name exists. Do not delete the stack. With the break-glass
+role, check that the table is empty (`Count` is 0), delete it with the three commands above and run `deploy` again.
+
+```bash
+aws dynamodb scan --profile <break-glass> --region us-east-2 --table-name tb-useast2-secretsportal-renewals-org \
+  --select COUNT
+```
+
 ## Roll back by hand
 
 - A working change is undone by reverting it in a pull request, then `deploy` and `apply`.
-- `UPDATE_ROLLBACK_FAILED`: continue the rollback, then run `deploy` again.
+- `UPDATE_ROLLBACK_FAILED`: continue the rollback, then run `deploy` again. `apply` refuses until then.
+- Stack updated but the site not published (`apply` fails after its change sets): the new server serves the old page,
+  which works. Run `deploy` again and `apply` the new plan.
 
 ```bash
 aws cloudformation continue-update-rollback --profile <profile> --region <region> --stack-name <stack>
@@ -221,3 +232,51 @@ has no resource policy, no automatic deletion, no recovery and no deletion prote
 break-glass role, turn the last three on and then apply the policy of the original, with the new table name (once it is
 applied, only break-glass, root and the deploy role can change those settings). The portal keeps reading the original
 table; copying records back into it is a separate, reviewed step.
+
+### Restored register
+
+The register (`tb-useast2-secretsportal-renewals-org`) can be restored to any moment of the last 35 days, always into a
+new table. Its policy denies the restore to everyone and the writes to everyone but the change function. With the
+break-glass role, in one sitting:
+
+1. Save the policy of the template, and make a copy to edit:
+
+   ```bash
+   aws dynamodb get-resource-policy --profile <break-glass> --region us-east-2 --resource-arn <table ARN> \
+     --query Policy --output text > policy.json
+   cp policy.json open.json
+   ```
+
+2. In `open.json`, remove `dynamodb:RestoreTableToPointInTime` from `DenyCopiesAndDeletion`, and add the break-glass
+   role to the exceptions of `DenyWriteOfAnEntry`. Apply it:
+
+   ```bash
+   aws dynamodb put-resource-policy --profile <break-glass> --region us-east-2 --resource-arn <table ARN> \
+     --policy file://open.json
+   ```
+
+3. Restore into a new table (`aws dynamodb restore-table-to-point-in-time`). The new table has no resource policy,
+   recovery or deletion protection: it is only the source of the copy. Compare it and copy back, one by one, only the
+   entries that are damaged (`get-item`, `put-item`).
+4. Delete the restored table.
+5. **Last step, never skipped:** put the policy of the template back, and check that nothing differs. A later
+   deployment may not close it.
+
+   ```bash
+   aws dynamodb put-resource-policy --profile <break-glass> --region us-east-2 --resource-arn <table ARN> \
+     --policy file://policy.json
+   aws dynamodb get-resource-policy --profile <break-glass> --region us-east-2 --resource-arn <table ARN> \
+     --query Policy --output text | diff - policy.json
+   ```
+
+## Go back from the register
+
+A pull request reverts `src/`, its tests and `docs/openapi.yaml`, and **keeps `templates/`, with the register table**.
+If a plan shows that table as deleted, do not `apply` it.
+
+The old page then shows the edits of the register in the history as attempts of an unknown kind.
+
+If such a plan was executed anyway, the table stays in AWS, outside the stack, and the next plan that creates it fails
+because the name exists. Before the new version returns, the break-glass role imports it with a change set of type
+`IMPORT` (`aws cloudformation create-change-set --change-set-type IMPORT`, with the table name as its identifier and a
+template that adds only that resource to the deployed one): the pipeline only creates and updates.

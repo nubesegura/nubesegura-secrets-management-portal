@@ -1,4 +1,7 @@
-"""Routes of the change function: `GET /api/secrets`, `GET /api/secret` and `POST /api/changes`."""
+"""Routes of the change function.
+
+`GET /api/secrets`, `GET /api/secret`, `POST /api/changes` and `POST /api/renewals`.
+"""
 
 import base64
 import binascii
@@ -8,7 +11,17 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from secrets_portal.adapters.inbound.api import App, Caller, Response, Route, answer, error, serve
+from secrets_portal.adapters.inbound.api import (
+    App,
+    Caller,
+    Response,
+    Route,
+    answer,
+    error,
+    reference_of,
+    serve,
+)
+from secrets_portal.adapters.inbound.renewals import shown_entry
 from secrets_portal.application.use_cases.authorize import Authorizer, Decision
 from secrets_portal.application.use_cases.change_secret import (
     Answer,
@@ -17,11 +30,14 @@ from secrets_portal.application.use_cases.change_secret import (
     NotRecordedError,
     Person,
 )
+from secrets_portal.application.use_cases.edit_register import EditRegister
 from secrets_portal.application.use_cases.read_secrets import ReadSecrets
 from secrets_portal.domain.access import Access
 from secrets_portal.domain.causes import AttemptError, Cause
+from secrets_portal.domain.renewals import Code, Refused, Request, parse
 
 MAX_BODY_BYTES = 100_000
+MAX_EDIT_BYTES = 4096
 _FIELDS = ("context", "wrapped_key", "iv", "ciphertext")
 # The HTTP answer of each refusal that is recorded.
 _REFUSALS = {
@@ -31,7 +47,22 @@ _REFUSALS = {
     Cause.TOO_LARGE: (413, "too_large"),
 }
 
+# The status of each refusal of an edit of the register.
+_EDIT_STATUS = {
+    Code.BAD_REQUEST: 400,
+    Code.DATE_INVALID: 400,
+    Code.REASON_INVALID: 400,
+    Code.SECRET_NOT_AVAILABLE: 404,
+    Code.NOT_CHANGEABLE: 409,
+    Code.ALREADY_REGISTERED: 409,
+    Code.CHANGED_MEANWHILE: 409,
+    Code.ACCOUNT_NOT_AVAILABLE: 503,
+    Code.NOT_RECORDED: 503,
+    Code.NOT_CONFIRMED: 503,
+}
+
 _log = logging.getLogger("secrets_portal.changes")
+_edit_log = logging.getLogger("secrets_portal.renewals")
 
 
 def _query(event: Mapping[str, Any], *names: str) -> list[str] | None:
@@ -84,7 +115,24 @@ def _decoded(value: object) -> bytes:
         raise ValueError from failure
 
 
-def change_app(authorizer: Authorizer, read: ReadSecrets, change: ChangeSecret) -> App:
+def _edit_request(event: Mapping[str, Any]) -> Request:
+    text = event.get("body") or ""
+    try:
+        raw = base64.b64decode(text) if event.get("isBase64Encoded") else text.encode()
+        document = raw.decode()
+    except ValueError as failure:
+        raise Refused(Code.BAD_REQUEST) from failure
+    if len(raw) > MAX_EDIT_BYTES:
+        raise Refused(Code.BAD_REQUEST)
+    return parse(document)
+
+
+def _log_edit(event: Mapping[str, Any], caller: Caller, edit_id: str | None, result: str) -> None:
+    extra = {"change_id": edit_id, "result": result, "sub": caller.sub, "reference": reference_of(event)}
+    _edit_log.info("renewal_edit", extra=extra)
+
+
+def change_app(authorizer: Authorizer, read: ReadSecrets, change: ChangeSecret, edit: EditRegister) -> App:
     def secrets(event: Mapping[str, Any], _: Caller, decision: Decision) -> Response:
         query = _query(event, "account")
         if query is None:
@@ -170,10 +218,33 @@ def change_app(authorizer: Authorizer, read: ReadSecrets, change: ChangeSecret) 
             return error(503, "not_recorded", event)
         return result_of(answered(caller, done))
 
+    def renewals(event: Mapping[str, Any], caller: Caller, decision: Decision) -> Response:
+        edit_id = None
+        try:
+            request = _edit_request(event)
+            edit_id = request.edit_id
+            done = edit(person(caller, decision), request)
+        except Refused as refusal:
+            _log_edit(event, caller, edit_id, refusal.code.value)
+            return error(_EDIT_STATUS[refusal.code], refusal.code.value, event)
+        _log_edit(event, caller, edit_id, "saved")
+        entry = done.entry and shown_entry(done.entry, done.today)
+        return answer(200, {"edit_id": edit_id, "entry": entry})
+
+    def edit_refused(event: Mapping[str, Any], caller: Caller, _: Decision, cause: Cause) -> Response:
+        try:
+            edit_id = _edit_request(event).edit_id
+        except Refused:
+            edit_id = None
+        status, code = _REFUSALS[cause]
+        _log_edit(event, caller, edit_id, code)
+        return error(status, code, event)
+
     routes = {
         "GET /api/secrets": Route(secrets, Access.SECOPS),
         "GET /api/secret": Route(secret, Access.SECOPS),
         # The directory is asked at each change: a removed user fails the next one.
         "POST /api/changes": Route(changes, Access.SECOPS, live=True, refused=refused),
+        "POST /api/renewals": Route(renewals, Access.SECOPS, live=True, refused=edit_refused),
     }
     return serve(routes, authorizer)

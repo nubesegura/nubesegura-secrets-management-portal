@@ -1,6 +1,6 @@
 # Architecture - Secrets Management Portal
 
-> **Status:** design of the first version. Nothing is deployed yet.
+> **Status:** sign-in and the two practice secrets are deployed. The register of renewals (S5) is not deployed yet.
 
 A website with single sign-on where `SecOps` updates the value of existing secrets of AWS Secrets Manager in the Develop and Production accounts, and `Auditor` reads who changed what, when and why. No value is ever shown.
 
@@ -14,12 +14,13 @@ The diagrams are added when the first version is deployed and verified. The inve
 4. The change function records the attempt, decrypts in memory, enters the account with one role and stores a new version. The version becomes the current one only if nobody changed the secret since the form was opened.
 5. It completes the record and sends an email without the value.
 6. `Auditor` and `SecOps` search the records for one year.
+7. `SecOps` registers when a secret is due to be renewed; `Auditor` reads the register. An edit writes the entry and its record in one transaction.
 
 ## Resource inventory
 
 Names follow `<acronym>-<region>-secretsportal[-<descriptor>]-org`. There is one environment, `org`. `<account-id>` is resolved at deployment and never written here. What is connected is decided by two public switches of `parameters/org.json`: `LoginEnabled` and `Targets`. Every resource that admits tags has `team-owner`, `project-name`, `repo-name`, `app-name` and `env-type`.
 
-**When:** 1A closed portal, 1B login, S2 practice secrets, S3 history, S4 real accounts, OA own address.
+**When:** 1A closed portal, 1B login, S2 practice secrets, S3 history, S4 real accounts, S5 register, OA own address.
 
 ### Stack `stk-useast2-secretsportal-app-org` (Security account, us-east-2)
 
@@ -28,20 +29,21 @@ Names follow `<acronym>-<region>-secretsportal[-<descriptor>]-org`. There is one
 | Site bucket and policy | `AWS::S3::Bucket`, `BucketPolicy` | `bckt-useast2-secretsportal-site-<account-id>-org` | Private, SSE-S3, versioning, lifecycle, TLS required; writes only by the deploy role, break-glass and root | 1A |
 | Origin access control | `AWS::CloudFront::OriginAccessControl` | `oac-useast2-secretsportal-site-org` | Always signs | 1A |
 | Distribution | `AWS::CloudFront::Distribution` | `cfd-useast2-secretsportal-org` (tag `Name`) | HTTPS, `PriceClass_100`, country block, `/api/*` without cache | 1A |
-| API guard | `AWS::CloudFront::Function` | `cff-useast2-secretsportal-guard-org` | Five routes, their methods, body of 100,000 bytes at most | 1A |
+| API guard | `AWS::CloudFront::Function` | `cff-useast2-secretsportal-guard-org` | Six paths and their methods (two on `/api/renewals`), body of 100,000 bytes at most | 1A, S5 |
 | Response headers | `AWS::CloudFront::ResponseHeadersPolicy` | `rhp-useast2-secretsportal-org` | CSP, HSTS, no framing | 1A |
 | User pool | `AWS::Cognito::UserPool` | `cgnp-useast2-secretsportal-org` | Lite, no registration, deletion protection, `RetainExceptOnCreate` | 1A |
 | Login domain | `AWS::Cognito::UserPoolDomain` | Prefix, set as a parameter | Hosted login | 1A |
 | SAML provider | `AWS::Cognito::UserPoolIdentityProvider` | `IdentityCenter` | Metadata address from a `NoEcho` parameter | 1B |
 | App client | `AWS::Cognito::UserPoolClient` | `cgnc-useast2-secretsportal-org` | Public, code with PKCE, one provider, tokens of 5 minutes, refresh 60 | 1B |
-| API, stage, authorizer | `AWS::ApiGatewayV2::Api`, `Stage`, `Authorizer` | `apig-useast2-secretsportal-org`, `$default`, `apiga-useast2-secretsportal-org` | HTTP API, JWT on every route, 5 requests/s and peaks of 5; changes 1/s and peaks of 2; access log without query | 1A |
-| Routes and integrations | `AWS::ApiGatewayV2::Route`, `Integration` | `GET /api/session`, `/api/secrets`, `/api/secret`, `/api/history`; `POST /api/changes` | `change` serves secrets and changes; `history` serves session and history | 1A |
+| API, stage, authorizer | `AWS::ApiGatewayV2::Api`, `Stage`, `Authorizer` | `apig-useast2-secretsportal-org`, `$default`, `apiga-useast2-secretsportal-org` | HTTP API, JWT on every route, 5 requests/s and peaks of 5; changes and edits of the register each 1/s and peaks of 2; access log without query | 1A, S5 |
+| Routes and integrations | `AWS::ApiGatewayV2::Route`, `Integration` | `GET /api/session`, `/api/secrets`, `/api/secret`, `/api/history`, `/api/renewals`; `POST /api/changes`, `/api/renewals` | `change` serves secrets, changes and edits of the register; `history` serves session, history and the register | 1A, S5 |
 | Change function | `AWS::Serverless::Function` | `fnc-useast2-secretsportal-change-org` | Python 3.14, arm64, 28 s, 512 MB (to measure) | 1A |
 | History function | `AWS::Serverless::Function` | `fnc-useast2-secretsportal-history-org` | Python 3.14, arm64, 10 s, 256 MB (to measure) | 1A |
-| Invocation policies | `AWS::Lambda::ResourcePolicy` | - | Only the API routes; any other invocation denied | 1A |
-| Function roles | `AWS::IAM::Role` | `iamr-useast2-secretsportal-{change,history}-org` | One per function, permissions boundary. `change` is never renamed or recreated | 1A |
+| Invocation policies | `AWS::Lambda::ResourcePolicy` | - | Only the API routes of each function; any other invocation denied | 1A, S5 |
+| Function roles | `AWS::IAM::Role` | `iamr-useast2-secretsportal-{change,history}-org` | One per function, permissions boundary. On the register, `change` reads and writes one entry and `history` only scans. `change` is never renamed or recreated | 1A, S5 |
 | Encryption key | `AWS::KMS::Key`, `Alias` | `alias/kms-useast2-secretsportal-org` | RSA_3072, encrypt and decrypt, only `change` decrypts, 30-day window | 1A |
 | Records table | `AWS::DynamoDB::Table` | `tb-useast2-secretsportal-records-org` | On demand, index `by-month`, automatic deletion after 1 year, recovery of 7 days, KMS encryption with the AWS key, deletion protection, `RetainExceptOnCreate`, resource policy, Contributor Insights for throttled keys | 1A |
+| Register table | `AWS::DynamoDB::Table` | `tb-useast2-secretsportal-renewals-org` | Keys `account` and `secret`, on demand, no index, no automatic deletion, recovery of 35 days, KMS encryption with the AWS key, deletion protection, `RetainExceptOnCreate`, resource policy, Contributor Insights for throttled keys | S5 |
 | Topic of attempts | `AWS::SNS::Topic`, `TopicPolicy`, `Subscription` | `sns-useast2-secretsportal-attempts-org` | Encrypted, TLS required, email from a `NoEcho` parameter | 1A |
 | Topic of alarms | `AWS::SNS::Topic`, `TopicPolicy`, `Subscription` | `sns-useast2-secretsportal-alerts-org` | TLS required, same email | 1A |
 | Log groups | `AWS::Logs::LogGroup` | `/aws/lambda/fnc-useast2-secretsportal-{change,history}-org`, `/aws/apigateway/apig-useast2-secretsportal-org` | 90 days | 1A |
@@ -77,5 +79,6 @@ Names follow `<acronym>-<region>-secretsportal[-<descriptor>]-org`. There is one
 |---|---|---|---|
 | Value of a secret | Restricted | Only in Secrets Manager, in its account | Decided by its owner |
 | Record of each attempt, with the name of the person | Confidential, personal data | Records table | 1 year, plus 7 days in the recovery copies |
+| Register of renewals: names of secrets, dates and who edited | Confidential, personal data | Register table | Until removed, plus 35 days in the recovery copies |
 | Operation logs: opaque identifier and client IP address | Internal, personal data | CloudWatch Logs | 90 days |
 | Email of each attempt | Confidential | Mailbox of the owner | Decided by its owner |

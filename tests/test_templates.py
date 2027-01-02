@@ -1,5 +1,6 @@
 """Rules of the templates that no linter knows. They read the real templates."""
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -142,6 +143,7 @@ def test_with_login_one_provider_and_a_client_without_password_flow() -> None:
 def test_each_function_admits_only_the_routes_of_its_api() -> None:
     template = built()
     routes = of_type(template, "AWS::ApiGatewayV2::Route").values()
+    assert {"GET /api/renewals", "POST /api/renewals"} <= {r["RouteKey"] for r in routes}
     for name in ("Change", "History"):
         policy = template["Resources"][f"{name}ResourcePolicy"]["Properties"]["PolicyDocument"]["Statement"]
         allow, deny = sorted(policy, key=lambda s: s["Effect"])
@@ -294,6 +296,103 @@ def test_the_records_are_protected_expire_and_can_be_recovered() -> None:
             "PutResourcePolicy DeleteResourcePolicy UpdateTable UpdateContinuousBackups UpdateTimeToLive", *managers
         ),
     }
+
+
+def test_the_register_is_protected_and_only_the_change_role_writes_it() -> None:
+    table = load()["Resources"]["RenewalsTable"]
+    properties = table["Properties"]
+    policy = properties["ResourcePolicy"]["PolicyDocument"]["Statement"]
+    # Every statement and all of it: an Allow, another resource or another condition is a difference.
+    found = {s["Sid"]: {**s, "Action": set(actions(s))} for s in policy}
+    arn = "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-renewals-org"
+    assert (table["DeletionPolicy"], table["UpdateReplacePolicy"]) == ("RetainExceptOnCreate", "Retain")
+    assert properties["DeletionProtectionEnabled"] is True and "TimeToLiveSpecification" not in properties
+    assert properties["PointInTimeRecoverySpecification"]["RecoveryPeriodInDays"] == 35
+    change, history, summary = (
+        f"role/iamr-useast2-secretsportal-{name}-org" for name in ("change", "history", "summary")
+    )
+    admins = ["role/iamr-useast2-baseline-breakglass-org", "root"]
+
+    def denied(names: str, *allowed: str) -> dict[str, Any]:
+        statement: dict[str, Any] = {
+            "Effect": "Deny",
+            "Principal": "*",
+            "Action": {f"dynamodb:{name}" for name in names.split()},
+            "Resource": [{"Fn::Sub": arn}],
+        }
+        if allowed:
+            principals = [{"Fn::Sub": f"arn:${{AWS::Partition}}:iam::${{AWS::AccountId}}:{name}"} for name in allowed]
+            statement["Condition"] = {"ArnNotEquals": {"aws:PrincipalArn": principals}}
+        return statement
+
+    assert len(found) == len(policy)
+    for statement in found.values():
+        del statement["Sid"]
+        # One principal is written without a list.
+        named = statement.get("Condition", {}).get("ArnNotEquals", {})
+        if isinstance(named.get("aws:PrincipalArn"), dict):
+            named["aws:PrincipalArn"] = [named["aws:PrincipalArn"]]
+    assert found == {
+        "DenyReadOfOneEntry": denied("GetItem", change, *admins),
+        "DenyReadOfTheRegister": denied("Scan", history, summary, *admins),
+        "DenyOtherReads": denied("Query BatchGetItem ConditionCheckItem PartiQLSelect", *admins),
+        "DenyWriteOfAnEntry": denied("PutItem UpdateItem DeleteItem", change),
+        "DenyOtherWrites": denied("BatchWriteItem PartiQLInsert PartiQLUpdate PartiQLDelete"),
+        "DenyCopiesAndDeletion": denied(
+            "CreateBackup ExportTableToPointInTime RestoreTableToPointInTime EnableKinesisStreamingDestination"
+            " DeleteTable"
+        ),
+        "DenyTableAdministration": denied(
+            "PutResourcePolicy DeleteResourcePolicy UpdateTable UpdateContinuousBackups UpdateTimeToLive",
+            "role/iamr-useast2-baseline-githubdeploy-org",
+            *admins,
+        ),
+    }
+
+
+def test_each_role_has_only_its_actions_on_the_register() -> None:
+    resources = built()["Resources"]
+
+    def on_the_register(name: str) -> set[str]:
+        role = resources[name]["Properties"]
+        return {a for s in statements(role) if "RenewalsTable" in str(s["Resource"]) for a in actions(s)}
+
+    assert on_the_register("ChangeRole") == {f"dynamodb:{a}Item" for a in ("Get", "Put", "Update", "Delete")}
+    assert on_the_register("HistoryRole") == {"dynamodb:Scan"}
+    for name in ("ChangeFunction", "HistoryFunction"):
+        variables = resources[name]["Properties"]["Environment"]["Variables"]
+        assert variables["RENEWALS_TABLE"] == {"Ref": "RenewalsTable"}
+    # No role reaches DynamoDB through "*" or a pattern: only these two, each statement on one of the two tables.
+    tables = [
+        {"Fn::GetAtt": ["RecordsTable", "Arn"]},
+        {"Fn::GetAtt": ["RenewalsTable", "Arn"]},
+        {"Fn::Sub": "${RecordsTable.Arn}/index/by-month"},
+    ]
+    for targets in ("none", "practice", "develop-and-production"):
+        for name, role in of_type(built(targets=targets), "AWS::IAM::Role").items():
+            for statement in statements(role):
+                assert "NotAction" not in statement and "NotResource" not in statement
+                if [a for a in actions(statement) if a == "*" or a.lower().startswith("dynamodb")]:
+                    assert name in ("ChangeRole", "HistoryRole") and statement["Resource"] in tables
+
+
+def test_the_new_post_route_has_its_limit_and_the_edge_admits_two_methods_on_one_path() -> None:
+    resources = load()["Resources"]
+    stage = resources["ApiStage"]
+    code = resources["ApiGuardFunction"]["Properties"]["FunctionCode"]
+    routes = of_type(load(), "AWS::ApiGatewayV2::Route").values()
+    admitted = {
+        f"{method} {path}"
+        for path, methods in re.findall(r"'(/api/\w+)': \[([^\]]+)\]", code)
+        for method in re.findall(r"\w+", methods)
+    }
+
+    assert stage["DependsOn"] == ["ChangesRoute", "RenewalsEditRoute"]
+    assert stage["Properties"]["RouteSettings"]["POST /api/renewals"] == {
+        "ThrottlingRateLimit": 1,
+        "ThrottlingBurstLimit": 2,
+    }
+    assert admitted == {route["RouteKey"] for route in routes}
 
 
 def test_the_topic_of_attempts_takes_only_the_notices_of_the_change_role() -> None:

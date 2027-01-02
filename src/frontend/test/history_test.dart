@@ -222,4 +222,93 @@ void main() {
     expect(find.text('Filters (1)'), findsOneWidget);
     expect(asked(h), <String, String>{'person': 'demo'});
   });
+
+  testWidgets(
+    'the type goes with the other filters, and renewals has no result',
+    (WidgetTester tester) async {
+      final Harness h = Harness();
+      await openHistory(tester, h);
+      await tester.tap(find.byKey(const ValueKey<String>('Result')));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Rejected');
+
+      Future<void> choose(String type) async {
+        await tester.tap(find.byKey(const ValueKey<String>('Type')));
+        await tester.pumpAndSettle();
+        await tapText(tester, type);
+      }
+
+      await choose('Secret changes');
+      expect(asked(h), <String, String>{
+        'result': 'rejected',
+        'type': 'changes',
+      });
+      await choose('Renewals');
+      expect(asked(h), <String, String>{'type': 'renewals'});
+      expect(
+        tester
+            .widget<DropdownButton<Object?>>(
+              find.descendant(
+                of: find.byKey(const ValueKey<String>('Result')),
+                matching: find.byWidgetPredicate(
+                  (Widget w) => w is DropdownButton,
+                ),
+              ),
+            )
+            .onChanged,
+        isNull,
+      );
+      await choose('All');
+      expect(asked(h), isEmpty);
+    },
+  );
+
+  testWidgets('an edit shows its action and the dates before and after', (
+    WidgetTester tester,
+  ) async {
+    final Harness h = Harness()
+      ..pages = <Map<String, Object?>>[
+        historyPage(<Map<String, Object?>>[
+          editRow(2, 'edit'),
+          editRow(
+            1,
+            'register',
+            reason: null,
+            periodBefore: null,
+            dateBefore: null,
+          ),
+          historyRow(1, 'changed'),
+        ]),
+      ];
+    await openHistory(tester, h);
+
+    expect(find.text('Renewal edited'), findsOneWidget);
+    expect(find.text('Renewal registered'), findsOneWidget);
+    expect(find.text('14 Jan 2027 to 3 Mar 2027'), findsOneWidget);
+    expect(find.text('Changed'), findsOneWidget);
+    expect(find.text('Unknown'), findsNothing);
+
+    await tapText(tester, 'Renewal registered');
+    expect(find.text('3 Mar 2027'), findsWidgets);
+    expect(find.text('Every 60 days'), findsOneWidget);
+    expect(find.text('Reason'), findsNothing);
+    expect(find.text('Not read'), findsNothing);
+    expect(find.textContaining('email'), findsNothing);
+  });
+
+  testWidgets('an action that the page does not know is plain text', (
+    WidgetTester tester,
+  ) async {
+    final Harness h = Harness()
+      ..pages = <Map<String, Object?>>[
+        historyPage(<Map<String, Object?>>[
+          editRow(1, 'archive'),
+          historyRow(1, 'changed'),
+        ]),
+      ];
+    await openHistory(tester, h);
+
+    expect(find.text('archive'), findsOneWidget);
+    expect(find.text('Changed'), findsOneWidget);
+  });
 }

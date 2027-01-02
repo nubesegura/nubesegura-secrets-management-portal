@@ -247,7 +247,7 @@ Resources:
               Value: no-cache
               Override: false
 
-  # Viewer request of /api/*: the five routes, their methods and the size of the one body. The functions check again.
+  # Viewer request of /api/*: the six paths, their methods and the size of the body of a POST. The functions check again.
   ApiGuardFunction:
     Type: AWS::CloudFront::Function
     Properties:
@@ -258,11 +258,12 @@ Resources:
         Runtime: cloudfront-js-2.0
       FunctionCode: |
         var ROUTES = {
-            '/api/session': 'GET',
-            '/api/secrets': 'GET',
-            '/api/secret': 'GET',
-            '/api/history': 'GET',
-            '/api/changes': 'POST'
+            '/api/session': ['GET'],
+            '/api/secrets': ['GET'],
+            '/api/secret': ['GET'],
+            '/api/history': ['GET'],
+            '/api/changes': ['POST'],
+            '/api/renewals': ['GET', 'POST']
         };
 
         function handler(event) {
@@ -270,7 +271,7 @@ Resources:
             if (!Object.prototype.hasOwnProperty.call(ROUTES, request.uri)) {
                 return refuse(404, 'Not Found');
             }
-            if (request.method !== ROUTES[request.uri]) {
+            if (ROUTES[request.uri].indexOf(request.method) === -1) {
                 return refuse(405, 'Method Not Allowed');
             }
             if (request.method === 'POST') {
@@ -494,7 +495,7 @@ Resources:
 
   ApiStage:
     Type: AWS::ApiGatewayV2::Stage
-    DependsOn: ChangesRoute
+    DependsOn: [ChangesRoute, RenewalsEditRoute]
     Properties:
       ApiId: !Ref Api
       StageName: $default
@@ -504,6 +505,9 @@ Resources:
         ThrottlingBurstLimit: 5
       RouteSettings:
         POST /api/changes:
+          ThrottlingRateLimit: 1
+          ThrottlingBurstLimit: 2
+        POST /api/renewals:
           ThrottlingRateLimit: 1
           ThrottlingBurstLimit: 2
       AccessLogSettings:
@@ -598,6 +602,15 @@ Resources:
       AuthorizerId: !Ref Authorizer
       Target: !Sub integrations/${ChangeIntegration}
 
+  RenewalsEditRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: POST /api/renewals
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Authorizer
+      Target: !Sub integrations/${ChangeIntegration}
+
   # The whole policy of the function: its routes invoke it and every other invocation is denied, also with a
   # qualifier. No AWS::Lambda::Permission for it: both types write the same policy. The deny of lambda:InvokeFunction
   # also covers the deprecated InvokeAsync operation, which that action authorizes.
@@ -622,6 +635,7 @@ Resources:
                   - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/secrets
                   - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/secret
                   - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/POST/api/changes
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/POST/api/renewals
           - Sid: DenyOtherInvocation
             Effect: Deny
             Principal: "*"
@@ -637,6 +651,7 @@ Resources:
                   - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/secrets
                   - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/secret
                   - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/POST/api/changes
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/POST/api/renewals
 
   # After the policy: the function is ready for the API before the integration points to it.
   HistoryIntegration:
@@ -666,6 +681,15 @@ Resources:
       AuthorizerId: !Ref Authorizer
       Target: !Sub integrations/${HistoryIntegration}
 
+  RenewalsRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: GET /api/renewals
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Authorizer
+      Target: !Sub integrations/${HistoryIntegration}
+
   # The whole policy of the function: its routes invoke it and every other invocation is denied, also with a
   # qualifier. No AWS::Lambda::Permission for it: both types write the same policy. The deny of lambda:InvokeFunction
   # also covers the deprecated InvokeAsync operation, which that action authorizes.
@@ -689,6 +713,7 @@ Resources:
                 aws:SourceArn:
                   - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/session
                   - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/history
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/renewals
           - Sid: DenyOtherInvocation
             Effect: Deny
             Principal: "*"
@@ -703,6 +728,7 @@ Resources:
                 aws:SourceArn:
                   - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/session
                   - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/history
+                  - !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/GET/api/renewals
 
   # ---------------------------------------------------------------- Functions: one role and log group each
   # Never rename or recreate the change role: the roles of the target accounts will trust its internal ID.
@@ -766,6 +792,15 @@ Resources:
                   - dynamodb:PutItem
                   - dynamodb:UpdateItem
                 Resource: !GetAtt RecordsTable.Arn
+              # Also all that the transaction of an edit needs. No list of the register.
+              - Sid: OneEntryOfTheRegister
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                Resource: !GetAtt RenewalsTable.Arn
               - Sid: NoticeOfAttempts
                 Effect: Allow
                 Action: sns:Publish
@@ -834,6 +869,7 @@ Resources:
           MODE: !FindInMap [TargetsMap, !Ref Targets, Mode]
           ACCOUNT_SLUGS: !FindInMap [TargetsMap, !Ref Targets, Slugs]
           RECORDS_TABLE: !Ref RecordsTable
+          RENEWALS_TABLE: !Ref RenewalsTable
           KEY_ID: !Ref PortalKeyAlias
           ATTEMPTS_TOPIC_ARN: !Ref AttemptsTopic
           DEVELOP_ACCOUNT_ID: !If [ConnectsDevelop, !Ref DevelopAccountId, !Ref "AWS::NoValue"]
@@ -902,6 +938,10 @@ Resources:
                 Effect: Allow
                 Action: dynamodb:Query
                 Resource: !Sub ${RecordsTable.Arn}/index/by-month
+              - Sid: ReadTheRegister
+                Effect: Allow
+                Action: dynamodb:Scan
+                Resource: !GetAtt RenewalsTable.Arn
               - Sid: OwnLogs
                 Effect: Allow
                 Action:
@@ -937,6 +977,7 @@ Resources:
           MODE: !FindInMap [TargetsMap, !Ref Targets, Mode]
           ACCOUNT_SLUGS: !FindInMap [TargetsMap, !Ref Targets, Slugs]
           RECORDS_TABLE: !Ref RecordsTable
+          RENEWALS_TABLE: !Ref RenewalsTable
           # The site shows the ID of each connected account next to its name.
           PRACTICE_ACCOUNT_ID: !If [ConnectsPractice, !Ref "AWS::AccountId", !Ref "AWS::NoValue"]
           DEVELOP_ACCOUNT_ID: !If [ConnectsDevelop, !Ref DevelopAccountId, !Ref "AWS::NoValue"]
@@ -1156,6 +1197,135 @@ Resources:
               Resource:
                 - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org
                 - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-records-org/index/*
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn:
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-githubdeploy-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-breakglass-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+      Tags:
+        - {Key: team-owner, Value: nube-segura}
+        - {Key: project-name, Value: nubesegura-secrets-management-portal}
+        - {Key: app-name, Value: secrets-management-portal}
+        - {Key: repo-name, Value: nubesegura-secrets-management-portal}
+        - {Key: env-type, Value: org}
+
+  # ---------------------------------------------------------------- Renewal register
+  # One entry per secret, without expiry. The policy names the roles by text, as in the records.
+  RenewalsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: tb-useast2-secretsportal-renewals-org
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: account, AttributeType: S}
+        - {AttributeName: secret, AttributeType: S}
+      KeySchema:
+        - {AttributeName: account, KeyType: HASH}
+        - {AttributeName: secret, KeyType: RANGE}
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+        RecoveryPeriodInDays: 35
+      SSESpecification:
+        SSEEnabled: true
+      DeletionProtectionEnabled: true
+      ContributorInsightsSpecification:
+        Enabled: true
+        Mode: THROTTLED_KEYS
+      ResourcePolicy:
+        PolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Sid: DenyReadOfOneEntry
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:GetItem
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-renewals-org
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn:
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-change-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-breakglass-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            - Sid: DenyReadOfTheRegister
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:Scan
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-renewals-org
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn:
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-history-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-summary-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-breakglass-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            - Sid: DenyOtherReads
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:Query
+                - dynamodb:BatchGetItem
+                - dynamodb:ConditionCheckItem
+                - dynamodb:PartiQLSelect
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-renewals-org
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn:
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-baseline-breakglass-org
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            - Sid: DenyWriteOfAnEntry
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-renewals-org
+              Condition:
+                ArnNotEquals:
+                  aws:PrincipalArn:
+                    - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iamr-useast2-secretsportal-change-org
+            - Sid: DenyOtherWrites
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:BatchWriteItem
+                - dynamodb:PartiQLInsert
+                - dynamodb:PartiQLUpdate
+                - dynamodb:PartiQLDelete
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-renewals-org
+            - Sid: DenyCopiesAndDeletion
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:CreateBackup
+                - dynamodb:ExportTableToPointInTime
+                - dynamodb:RestoreTableToPointInTime
+                - dynamodb:EnableKinesisStreamingDestination
+                - dynamodb:DeleteTable
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-renewals-org
+            # CloudFormation acts as the deploy role: stack updates keep working.
+            - Sid: DenyTableAdministration
+              Effect: Deny
+              Principal: "*"
+              Action:
+                - dynamodb:PutResourcePolicy
+                - dynamodb:DeleteResourcePolicy
+                - dynamodb:UpdateTable
+                - dynamodb:UpdateContinuousBackups
+                - dynamodb:UpdateTimeToLive
+              Resource:
+                - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-useast2-secretsportal-renewals-org
               Condition:
                 ArnNotEquals:
                   aws:PrincipalArn:

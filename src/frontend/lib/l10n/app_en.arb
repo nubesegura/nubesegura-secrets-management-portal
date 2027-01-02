@@ -251,5 +251,152 @@
     }
   },
   "recordKeyNotFound": "That key does not exist in this secret.",
-  "changeMayBeApplied": "The last change may or may not have been applied. Check the history before you try again."
+  "changeMayBeApplied": "The last change may or may not have been applied. Check the history before you try again.",
+  "navRenewals": "Renewals",
+  "registerSecret": "Register secret",
+  "registerTitle": "Register a secret",
+  "entryTitle": "Entry",
+  "editTitle": "Edit entry",
+  "filterAll": "All ({count})",
+  "@filterAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "filterMonth": "1 month or less ({count})",
+  "@filterMonth": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "filterFortnight": "15 days or less ({count})",
+  "@filterFortnight": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "entriesShown": "{count, plural, =1{1 entry shown} other{{count} entries shown}}",
+  "@entriesShown": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "renewalsHelp": "Overdue secrets always appear. 1 month is 30 days. Days are in UTC.",
+  "overdueBy": "{count, plural, =1{Overdue by 1 day} other{Overdue by {count} days}}",
+  "@overdueBy": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dueToday": "Due today",
+  "daysLeft": "{count, plural, =1{1 day left} other{{count} days left}}",
+  "@daysLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noRegistered": "No secret is registered yet.",
+  "nothingDue": "Nothing is due in this time.",
+  "renewalsNotAvailable": "The register is not available now.",
+  "registerNotComplete": "Not all the entries are shown.",
+  "auditorNoState": "The state of the secrets in their accounts is not checked in this view.",
+  "markGone": "Not in the portal any more",
+  "markRotates": "Rotates automatically",
+  "markManaged": "Managed by another AWS service",
+  "markReplica": "Copy of another Region",
+  "markNotConnected": "Account not connected",
+  "markUnchecked": "Could not be checked",
+  "columnEvery": "Every",
+  "nextDate": "Next date",
+  "everyDays": "Every {count} days",
+  "@everyDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "periodDays": "{count} days",
+  "@periodDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "renewEvery": "Renew every (days)",
+  "startDay": "Counted from",
+  "editedBy": "Edited by {name}",
+  "@editedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "edit": "Edit",
+  "remove": "Remove",
+  "save": "Save",
+  "saving": "Saving",
+  "renewalSaved": "Renewal saved",
+  "entryRemoved": "Entry removed",
+  "removeQuestion": "Remove this entry? The reminders stop. The secret is not changed.",
+  "editReasonHelp": "Visible in the history. Do not write a value here.",
+  "secretLabel": "Secret",
+  "chooseSecret": "Choose a secret.",
+  "alreadyRegisteredOption": "Already registered",
+  "secretOption": "{name} - {why}",
+  "@secretOption": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "why": {
+        "type": "String"
+      }
+    }
+  },
+  "noSecretLeft": "No secret is left to register in this account.",
+  "dateHelp": "Calculated from today. You can change it.",
+  "editDateHelp": "As 2 Apr 2027 or 2027-04-02.",
+  "pickDate": "Pick a date",
+  "dateOutOfRange": "Choose a day from today to 730 days ahead.",
+  "dateNotRead": "Write the date as 2 Apr 2027 or 2027-04-02.",
+  "nothingSaved": "Nothing was saved.",
+  "nothingSavedBecause": "Nothing was saved. {cause}",
+  "@nothingSavedBecause": {
+    "placeholders": {
+      "cause": {
+        "type": "String"
+      }
+    }
+  },
+  "alreadyRegistered": "This secret is already registered.",
+  "changedMeanwhile": "This entry changed after you opened it. Nothing was saved. Check it and try again.",
+  "editNotConfirmed": "It could not be confirmed. Check the entry before you try again.",
+  "causeEditNotAllowed": "Your user cannot edit the register.",
+  "causeEditNotRecorded": "The edit could not be recorded.",
+  "leaveFormTitle": "Leave without saving?",
+  "editMayBeSaved": "The last edit may or may not have been saved. Check Renewals before you try again.",
+  "typeFilter": "Type",
+  "typeChanges": "Secret changes",
+  "typeRenewals": "Renewals",
+  "renewalRegistered": "Renewal registered",
+  "renewalEdited": "Renewal edited",
+  "renewalRenewed": "Marked as renewed",
+  "renewalRemoved": "Renewal removed",
+  "renewalOther": "Renewal",
+  "recordPeriod": "Period"
 }

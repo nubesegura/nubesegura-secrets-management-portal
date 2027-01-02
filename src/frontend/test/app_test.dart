@@ -52,7 +52,7 @@ void main() {
     expect('${h.session.phase}', '${SessionPhase.signedIn}');
     expect(
       tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-      1,
+      2,
     );
 
     tester.view.physicalSize = const Size(1280, 800);
@@ -61,15 +61,15 @@ void main() {
     expect(find.byType(NavigationBar), findsNothing);
   });
 
-  testWidgets('an Auditor has only the history, without a menu', (
+  testWidgets('an Auditor starts at the history, with no secrets in the menu', (
     WidgetTester tester,
   ) async {
     await open(tester, Harness(access: 'auditor'));
 
-    expect(find.text('History'), findsOneWidget);
+    // The title and the menu.
+    expect(find.text('History'), findsNWidgets(2));
     expect(find.text('Secrets'), findsNothing);
-    expect(find.byType(NavigationBar), findsNothing);
-    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
   });
 
   testWidgets('without a group there is only the message and sign out', (

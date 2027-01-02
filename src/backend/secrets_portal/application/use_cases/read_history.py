@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from secrets_portal.application.ports.history import HistoryStore
 from secrets_portal.domain.history import Filters
-from secrets_portal.domain.records import Record
+from secrets_portal.domain.records import Edit, Record
 
 PAGE_SIZE = 50
 SEARCH_SECONDS = 2.0
@@ -17,7 +17,7 @@ MAX_QUERIES = 100
 
 @dataclass(frozen=True)
 class Page:
-    records: list[Record]
+    records: list[Record | Edit]
     searched_until: datetime
     # Where the next page starts, None at the end.
     next: str | None
@@ -45,7 +45,7 @@ class ReadHistory:
         upper = _instant(min(filters.last or today, today) + timedelta(days=1))
         before = min(before or upper, upper)
         month, position, start = before[:7], before, None
-        found: list[Record] = []
+        found: list[Record | Edit] = []
         deadline = self._monotonic() + SEARCH_SECONDS
         for _ in range(MAX_QUERIES):
             if before <= low:

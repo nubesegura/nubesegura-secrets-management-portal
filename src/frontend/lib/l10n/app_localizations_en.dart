@@ -502,4 +502,252 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get changeMayBeApplied =>
       'The last change may or may not have been applied. Check the history before you try again.';
+
+  @override
+  String get navRenewals => 'Renewals';
+
+  @override
+  String get registerSecret => 'Register secret';
+
+  @override
+  String get registerTitle => 'Register a secret';
+
+  @override
+  String get entryTitle => 'Entry';
+
+  @override
+  String get editTitle => 'Edit entry';
+
+  @override
+  String filterAll(int count) {
+    return 'All ($count)';
+  }
+
+  @override
+  String filterMonth(int count) {
+    return '1 month or less ($count)';
+  }
+
+  @override
+  String filterFortnight(int count) {
+    return '15 days or less ($count)';
+  }
+
+  @override
+  String entriesShown(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count entries shown',
+      one: '1 entry shown',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get renewalsHelp =>
+      'Overdue secrets always appear. 1 month is 30 days. Days are in UTC.';
+
+  @override
+  String overdueBy(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Overdue by $count days',
+      one: 'Overdue by 1 day',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dueToday => 'Due today';
+
+  @override
+  String daysLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count days left',
+      one: '1 day left',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get noRegistered => 'No secret is registered yet.';
+
+  @override
+  String get nothingDue => 'Nothing is due in this time.';
+
+  @override
+  String get renewalsNotAvailable => 'The register is not available now.';
+
+  @override
+  String get registerNotComplete => 'Not all the entries are shown.';
+
+  @override
+  String get auditorNoState =>
+      'The state of the secrets in their accounts is not checked in this view.';
+
+  @override
+  String get markGone => 'Not in the portal any more';
+
+  @override
+  String get markRotates => 'Rotates automatically';
+
+  @override
+  String get markManaged => 'Managed by another AWS service';
+
+  @override
+  String get markReplica => 'Copy of another Region';
+
+  @override
+  String get markNotConnected => 'Account not connected';
+
+  @override
+  String get markUnchecked => 'Could not be checked';
+
+  @override
+  String get columnEvery => 'Every';
+
+  @override
+  String get nextDate => 'Next date';
+
+  @override
+  String everyDays(int count) {
+    return 'Every $count days';
+  }
+
+  @override
+  String periodDays(int count) {
+    return '$count days';
+  }
+
+  @override
+  String get renewEvery => 'Renew every (days)';
+
+  @override
+  String get startDay => 'Counted from';
+
+  @override
+  String editedBy(String name) {
+    return 'Edited by $name';
+  }
+
+  @override
+  String get edit => 'Edit';
+
+  @override
+  String get remove => 'Remove';
+
+  @override
+  String get save => 'Save';
+
+  @override
+  String get saving => 'Saving';
+
+  @override
+  String get renewalSaved => 'Renewal saved';
+
+  @override
+  String get entryRemoved => 'Entry removed';
+
+  @override
+  String get removeQuestion =>
+      'Remove this entry? The reminders stop. The secret is not changed.';
+
+  @override
+  String get editReasonHelp =>
+      'Visible in the history. Do not write a value here.';
+
+  @override
+  String get secretLabel => 'Secret';
+
+  @override
+  String get chooseSecret => 'Choose a secret.';
+
+  @override
+  String get alreadyRegisteredOption => 'Already registered';
+
+  @override
+  String secretOption(String name, String why) {
+    return '$name - $why';
+  }
+
+  @override
+  String get noSecretLeft => 'No secret is left to register in this account.';
+
+  @override
+  String get dateHelp => 'Calculated from today. You can change it.';
+
+  @override
+  String get editDateHelp => 'As 2 Apr 2027 or 2027-04-02.';
+
+  @override
+  String get pickDate => 'Pick a date';
+
+  @override
+  String get dateOutOfRange => 'Choose a day from today to 730 days ahead.';
+
+  @override
+  String get dateNotRead => 'Write the date as 2 Apr 2027 or 2027-04-02.';
+
+  @override
+  String get nothingSaved => 'Nothing was saved.';
+
+  @override
+  String nothingSavedBecause(String cause) {
+    return 'Nothing was saved. $cause';
+  }
+
+  @override
+  String get alreadyRegistered => 'This secret is already registered.';
+
+  @override
+  String get changedMeanwhile =>
+      'This entry changed after you opened it. Nothing was saved. Check it and try again.';
+
+  @override
+  String get editNotConfirmed =>
+      'It could not be confirmed. Check the entry before you try again.';
+
+  @override
+  String get causeEditNotAllowed => 'Your user cannot edit the register.';
+
+  @override
+  String get causeEditNotRecorded => 'The edit could not be recorded.';
+
+  @override
+  String get leaveFormTitle => 'Leave without saving?';
+
+  @override
+  String get editMayBeSaved =>
+      'The last edit may or may not have been saved. Check Renewals before you try again.';
+
+  @override
+  String get typeFilter => 'Type';
+
+  @override
+  String get typeChanges => 'Secret changes';
+
+  @override
+  String get typeRenewals => 'Renewals';
+
+  @override
+  String get renewalRegistered => 'Renewal registered';
+
+  @override
+  String get renewalEdited => 'Renewal edited';
+
+  @override
+  String get renewalRenewed => 'Marked as renewed';
+
+  @override
+  String get renewalRemoved => 'Renewal removed';
+
+  @override
+  String get renewalOther => 'Renewal';
+
+  @override
+  String get recordPeriod => 'Period';
 }

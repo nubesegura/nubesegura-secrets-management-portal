@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../api/renewal_models.dart';
 import '../app/app_theme.dart';
 import '../l10n/app_localizations.dart';
 import 'labels.dart';
@@ -51,6 +52,47 @@ class ResultMark extends StatelessWidget {
   }
 }
 
+/// What an edit of the register did, with its icon.
+class EditMark extends StatelessWidget {
+  const EditMark(this.action, {super.key});
+
+  final String? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        const Icon(Icons.event_outlined, size: 20),
+        const SizedBox(width: AppSpacing.xs),
+        Flexible(
+          child: Text(switch (EditAction.values.asNameMap()[action]) {
+            EditAction.register => l10n.renewalRegistered,
+            EditAction.edit => l10n.renewalEdited,
+            EditAction.renew => l10n.renewalRenewed,
+            EditAction.remove => l10n.renewalRemoved,
+            null => action?.replaceAll(_direction, '') ?? l10n.renewalOther,
+          }),
+        ),
+      ],
+    );
+  }
+}
+
+/// Before and after, or the one of them that exists.
+String? beforeAndAfter(AppLocalizations l10n, String? before, String? after) =>
+    before != null && after != null && before != after
+    ? l10n.dateRange(before, after)
+    : after ?? before;
+
+/// The next dates of an edit.
+String? editDates(AppLocalizations l10n, HistoryRecord r) => beforeAndAfter(
+  l10n,
+  r.dateBefore == null ? null : formatDay(r.dateBefore!),
+  r.dateAfter == null ? null : formatDay(r.dateAfter!),
+);
+
 /// Characters that reorder what is read without being seen.
 final RegExp _direction = RegExp(
   '[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]',
@@ -71,7 +113,7 @@ String? recordCause(AppLocalizations l10n, String? cause) => switch (cause) {
   _ => causeText(l10n, cause) ?? l10n.causeOther(cause),
 };
 
-/// Everything the history knows of one attempt.
+/// Everything the history knows of one attempt or edit.
 class RecordView extends StatelessWidget {
   const RecordView({
     super.key,
@@ -101,6 +143,8 @@ class RecordView extends StatelessWidget {
       'key' => l10n.oneKeyOf(record.keyName ?? l10n.notRead),
       _ => l10n.notRead,
     };
+    final bool edit = record.kind == RecordKind.renewal;
+    final String? reason = record.reason?.replaceAll(_direction, '');
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: <Widget>[
@@ -125,7 +169,7 @@ class RecordView extends StatelessWidget {
           ),
         Align(
           alignment: Alignment.centerLeft,
-          child: ResultMark(record.result),
+          child: edit ? EditMark(record.action) : ResultMark(record.result),
         ),
         if (cause != null) _gap(Text(cause)),
         _gap(Text(formatTime(record.time))),
@@ -133,20 +177,34 @@ class RecordView extends StatelessWidget {
         _field(context, l10n.accountLabel, account),
         if (environment != null) _gap(environmentMark(context, environment)),
         _field(context, l10n.reviewSecret, record.secret ?? l10n.notRead),
-        _field(context, l10n.reviewWay, way),
-        _field(
-          context,
-          l10n.reason,
-          record.reason?.replaceAll(_direction, '') ?? l10n.notRead,
-        ),
-        _gap(switch (record.notice) {
-          Notice.sent => MarkLine(l10n.noticeSent, icon: Icons.mail_outline),
-          Notice.failed => MarkLine.warning(context, l10n.noticeNotSent),
-          Notice.notConfirmed => MarkLine.warning(
-            context,
-            l10n.noticeNotConfirmed,
-          ),
-        }),
+        if (edit) ...<Widget>[
+          if (beforeAndAfter(
+                l10n,
+                record.periodBefore == null
+                    ? null
+                    : l10n.everyDays(record.periodBefore!),
+                record.periodAfter == null
+                    ? null
+                    : l10n.everyDays(record.periodAfter!),
+              )
+              case final String periods)
+            _field(context, l10n.recordPeriod, periods),
+          if (editDates(l10n, record) case final String dates)
+            _field(context, l10n.nextDate, dates),
+          // Registering asks for no reason.
+          if (reason != null) _field(context, l10n.reason, reason),
+        ] else ...<Widget>[
+          _field(context, l10n.reviewWay, way),
+          _field(context, l10n.reason, reason ?? l10n.notRead),
+          _gap(switch (record.notice) {
+            Notice.sent => MarkLine(l10n.noticeSent, icon: Icons.mail_outline),
+            Notice.failed => MarkLine.warning(context, l10n.noticeNotSent),
+            Notice.notConfirmed => MarkLine.warning(
+              context,
+              l10n.noticeNotConfirmed,
+            ),
+          }),
+        ],
         _field(context, l10n.recordNumber, record.changeId),
       ],
     );

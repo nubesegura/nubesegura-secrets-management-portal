@@ -155,11 +155,13 @@ jobs:
           done
           expect /config.json 200
           expect /flutter_bootstrap.js 200
-          for route in session history secrets secret; do expect "/api/$route" 401; done
-          status="$(curl --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' \
-            --data '{}' "https://$domain/api/changes")"
-          echo "POST /api/changes: $status"
-          if [[ $status != 401 ]]; then echo "::error::POST /api/changes answered $status, expected 401"; exit 1; fi
+          for route in session history secrets secret renewals; do expect "/api/$route" 401; done
+          for route in changes renewals; do
+            status="$(curl --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' \
+              --data '{}' "https://$domain/api/$route")"
+            echo "POST /api/$route: $status"
+            if [[ $status != 401 ]]; then echo "::error::POST /api/$route answered $status, expected 401"; exit 1; fi
+          done
           stage="$(jq -er .AddressStage parameters/org.json)"
           if [[ $stage != own ]]; then exit 0; fi
           # Its ID is in no output. The address is not printed.

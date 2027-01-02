@@ -205,9 +205,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final Environment? environment = r.practice
         ? Environment.practice
         : r.environment;
-    final Widget mark = Align(
-      alignment: Alignment.centerLeft,
-      child: ResultMark(r.result),
+    final bool edit = r.kind == RecordKind.renewal;
+    final String? dates = edit ? editDates(l10n, r) : null;
+    final Widget mark = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (edit) EditMark(r.action) else ResultMark(r.result),
+        if (dates != null) Text(dates),
+      ],
     );
     // Only what needs a warning is marked in the list.
     final Widget? warning =

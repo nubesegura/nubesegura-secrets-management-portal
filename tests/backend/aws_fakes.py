@@ -158,3 +158,86 @@ class Secrets:
         page = self.listed[token : token + request["MaxResults"]]
         following = token + len(page)
         return {"SecretList": page} | ({"NextToken": str(following)} if following < len(self.listed) else {})
+
+
+class Register:
+    """The register and the records table, as one transaction writes them.
+
+    `fail` raises before an operation acts; `lose` lets it act and then loses the reply.
+    """
+
+    def __init__(self, records: Table | None = None) -> None:
+        self.records = records or Table()
+        self.entries: dict[tuple[str, str], dict[str, Any]] = {}
+        self.fail: dict[str, list[Exception]] = {}
+        self.lose: dict[str, int] = {}
+        self.sent: list[str] = []
+        self.scans: list[dict[str, Any]] = []
+        self.page = 1000
+        self.tokens: set[str] = set()
+
+    def _before(self, operation: str) -> None:
+        if self.fail.get(operation):
+            raise self.fail[operation].pop(0)
+
+    def get_item(self, **request: Any) -> dict[str, Any]:
+        self._before("get")
+        assert request["ConsistentRead"]
+        item = self.entries.get((request["Key"]["account"]["S"], request["Key"]["secret"]["S"]))
+        return {"Item": dict(item)} if item else {}
+
+    def scan(self, **request: Any) -> dict[str, Any]:
+        self._before("scan")
+        assert request["ConsistentRead"]
+        self.scans.append(request)
+        start = request.get("ExclusiveStartKey", {}).get("offset", 0)
+        items = list(self.entries.values())
+        more = {"LastEvaluatedKey": {"offset": start + self.page}} if start + self.page < len(items) else {}
+        return {"Items": items[start : start + self.page]} | more
+
+    def transact_write_items(self, **request: Any) -> None:
+        # The exact request, to compare a resend with the first try.
+        self.sent.append(repr(request))
+        self._before("transact")
+        token = request["ClientRequestToken"]
+        if token not in self.tokens:
+            self._apply(*request["TransactItems"])
+            self.tokens.add(token)
+        if self.lose.get("transact"):
+            self.lose["transact"] -= 1
+            raise ReadTimeoutError(endpoint_url="https://x")
+
+    def _apply(self, record: dict[str, Any], change: dict[str, Any]) -> None:
+        put = record["Put"]
+        assert (put["TableName"], put["ConditionExpression"]) == ("table", "attribute_not_exists(change_id)")
+        ((operation, write),) = change.items()
+        assert write["TableName"] == "register"
+        key_of = write["Item"] if operation == "Put" else write["Key"]
+        key = (key_of["account"]["S"], key_of["secret"]["S"])
+        current = self.entries.get(key)
+        if operation == "Put":
+            assert write["ConditionExpression"] == "attribute_not_exists(account)"
+            holds = current is None
+        else:
+            assert write["ConditionExpression"] == "#version = :opened"
+            holds = current is not None and current["version"] == write["ExpressionAttributeValues"][":opened"]
+        change_id = put["Item"]["change_id"]["S"]
+        reasons = [change_id in self.records.items, not holds]
+        if any(reasons):
+            raise cancelled(*("ConditionalCheckFailed" if failed else "None" for failed in reasons))
+        self.records.items[change_id] = dict(put["Item"])
+        if operation == "Put":
+            self.entries[key] = dict(write["Item"])
+        elif operation == "Delete":
+            del self.entries[key]
+        else:
+            values, names = write["ExpressionAttributeValues"], write["ExpressionAttributeNames"]
+            for assignment in write["UpdateExpression"].removeprefix("SET ").split(", "):
+                name, value = assignment.split(" = ")
+                current[names[name]] = values[value]  # type: ignore[index]
+
+
+def cancelled(*codes: str) -> ClientError:
+    error = client_error("TransactionCanceledException")
+    error.response["CancellationReasons"] = [{"Code": code} for code in codes]
+    return error

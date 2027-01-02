@@ -30,6 +30,7 @@ class Settings:
     # By slug; the function that changes secrets has none for practice.
     account_ids: Mapping[str, str] = field(default_factory=dict)
     records_table: str = ""
+    renewals_table: str = ""
     # Only for the function that changes secrets.
     key_id: str = ""
     attempts_topic_arn: str = ""
@@ -98,10 +99,17 @@ def load_settings(environ: Mapping[str, str], *, enters_accounts: bool) -> Setti
     accounts = _accounts(mode, environ.get("ACCOUNT_SLUGS", ""))
     group_ids = _group_ids(environ.get("GROUP_IDS", ""))
     records_table = _required(environ, "RECORDS_TABLE")
+    renewals_table = _required(environ, "RENEWALS_TABLE")
     variables = ACCOUNT_ID_VARIABLES if enters_accounts else ACCOUNT_ID_VARIABLES | PRACTICE_ID_VARIABLE
     account_ids = _account_ids(environ, accounts, variables)
     settings = Settings(
-        identity_store_id, group_ids, mode, accounts, account_ids=account_ids, records_table=records_table
+        identity_store_id,
+        group_ids,
+        mode,
+        accounts,
+        account_ids=account_ids,
+        records_table=records_table,
+        renewals_table=renewals_table,
     )
     if not enters_accounts:
         return settings
