@@ -1,7 +1,8 @@
-"""Writing the register: each edit in one transaction with its record."""
+"""Writing the register: each edit, and each date moved by a change, in one transaction with its record."""
 
 import logging
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -9,7 +10,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from secrets_portal.adapters.outbound import clients
 from secrets_portal.adapters.outbound.dynamodb_records import edit_item
 from secrets_portal.adapters.outbound.dynamodb_register import DynamoRegister
-from secrets_portal.application.ports.register import Saved
+from secrets_portal.application.ports.register import Moved, Saved
 from secrets_portal.domain.records import Edit
 from secrets_portal.domain.renewals import Code, Entry, Refused
 
@@ -46,9 +47,13 @@ def _server_failed(error: ClientError) -> bool:
 
 
 def _reasons(error: ClientError) -> list[str | None]:
-    """Why each item of a cancelled transaction was refused, in the order of the request."""
+    """Why each item of a cancelled transaction was refused, in the order of the request. It logs them."""
     reasons: list[Any] = error.response.get("CancellationReasons", [])
-    return [reason.get("Code") for reason in reasons]
+    codes = [reason.get("Code") for reason in reasons]
+    # Only the codes: a reason can also carry a message and the item.
+    extra = {"error": clients.code_of(error), "reason": ",".join(map(str, codes))}
+    _log.info("transaction_cancelled", extra=extra)
+    return codes
 
 
 class DynamoEdits(DynamoRegister):
@@ -73,23 +78,69 @@ class DynamoEdits(DynamoRegister):
         if opened is None and entry is not None:
             item = _entry_item(entry)
             return {"Put": table | {"Item": item, "ConditionExpression": "attribute_not_exists(account)"}}
-        request = table | {
-            "Key": {"account": {"S": edit.account}, "secret": {"S": edit.secret}},
-            "ConditionExpression": "#version = :opened",
-        }
-        names, values = {"#version": "version"}, {":opened": {"S": opened}}
         if entry is None:
-            return {"Delete": request | {"ExpressionAttributeNames": names, "ExpressionAttributeValues": values}}
-        item = _entry_item(entry)
-        # The name and the start day stay as they are.
-        written = ("period_days", "next_date", "version", "edited_by", "edited_at")
-        names |= {f"#{name}": name for name in written}
-        values |= {f":{name}": item[name] for name in written}
-        update = "SET " + ", ".join(f"#{name} = :{name}" for name in written)
+            return {"Delete": self._opened(edit.account, edit.secret, opened or "")}
+        return self._update(entry, opened or "")
+
+    def _opened(self, account: str, secret: str, version: str) -> dict[str, Any]:
+        """The entry, only as it was when it was read."""
         return {
-            "Update": request
-            | {"UpdateExpression": update, "ExpressionAttributeNames": names, "ExpressionAttributeValues": values}
+            "TableName": self._table,
+            "Key": {"account": {"S": account}, "secret": {"S": secret}},
+            "ConditionExpression": "#version = :opened",
+            "ExpressionAttributeNames": {"#version": "version"},
+            "ExpressionAttributeValues": {":opened": {"S": version}},
         }
+
+    def _update(self, entry: Entry, opened: str) -> dict[str, Any]:
+        request = self._opened(entry.account, entry.secret, opened)
+        item = _entry_item(entry)
+        # The name stays as it is.
+        written = ("period_days", "next_date", "start_day", "version", "edited_by", "edited_at")
+        request["ExpressionAttributeNames"] |= {f"#{name}": name for name in written}
+        request["ExpressionAttributeValues"] |= {f":{name}": item[name] for name in written}
+        request["UpdateExpression"] = "SET " + ", ".join(f"#{name} = :{name}" for name in written)
+        return {"Update": request}
+
+    def move(self, change_id: str, entry: Entry, opened: str, may_repeat: Callable[[], bool]) -> Moved:
+        record = {
+            "TableName": self._records_table,
+            "Key": {"change_id": {"S": change_id}},
+            "UpdateExpression": "SET next_date = :date",
+            "ConditionExpression": "attribute_exists(change_id) AND attribute_not_exists(next_date)",
+            "ExpressionAttributeValues": {":date": {"S": entry.next_date.isoformat()}},
+        }
+        request = {
+            "ClientRequestToken": str(uuid.uuid4()),
+            "TransactItems": [{"Update": record}, self._update(entry, opened)],
+        }
+        unanswered = False
+        for tried in range(TRIES):
+            if tried and not may_repeat():
+                break
+            try:
+                self._client.transact_write_items(**request)
+                return Moved.SAVED
+            except BotoCoreError as error:
+                unanswered = True
+                _log.warning("register_store_failed", extra={"error": clients.code_of(error)})
+            except ClientError as error:
+                code = clients.code_of(error)
+                _log.warning("register_store_failed", extra={"error": code})
+                if _server_failed(error) or code == "TransactionInProgressException":
+                    unanswered = True
+                    continue
+                reasons = _reasons(error) if code == "TransactionCanceledException" else []
+                if reasons[:1] == [_FAILED_CONDITION]:
+                    return Moved.DATE_RECORDED
+                # Without time for another round, the try without answer may be what it conflicts with.
+                if "TransactionConflict" in reasons and unanswered and not may_repeat():
+                    return Moved.UNKNOWN
+                if reasons == ["None", _FAILED_CONDITION] or "TransactionConflict" in reasons:
+                    return Moved.ENTRY_CHANGED
+                # A refusal proves that nothing was saved only if every earlier try was answered.
+                return Moved.UNKNOWN if unanswered else Moved.NOT_SAVED
+        return Moved.UNKNOWN
 
     def _transact(self, **request: Any) -> Saved:
         unanswered = False
@@ -107,9 +158,6 @@ class DynamoEdits(DynamoRegister):
                     unanswered = True
                 elif code == "TransactionCanceledException":
                     reasons = _reasons(error)
-                    # Only the codes: a reason can also carry a message and the item.
-                    extra = {"error": code, "reason": ",".join(map(str, reasons))}
-                    _log.info("transaction_cancelled", extra=extra)
                     if reasons[:1] == [_FAILED_CONDITION]:
                         return Saved.RECORD_EXISTS
                     if reasons == ["None", _FAILED_CONDITION]:

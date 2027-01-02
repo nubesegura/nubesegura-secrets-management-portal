@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from secrets_portal.application.ports.accounts import Accounts
 from secrets_portal.application.ports.records import RecordStore, RecordUnavailableError
@@ -11,7 +11,7 @@ from secrets_portal.application.use_cases.change_secret import Person
 from secrets_portal.domain.accounts import ACCOUNTS, REGION
 from secrets_portal.domain.causes import Failed, Rejected
 from secrets_portal.domain.records import Action, Edit, Record
-from secrets_portal.domain.renewals import Code, Entry, Refused, Request, check
+from secrets_portal.domain.renewals import Code, Entry, Refused, Request, check, next_after
 
 
 @dataclass(frozen=True)
@@ -60,8 +60,9 @@ class EditRegister:
                     return self._again(stored, person, request, now.date())
                 raise Refused(Code.CHANGED_MEANWHILE)
             name = current.name
+            _check_start(request, current)
         entry = None if request.action is Action.REMOVE else _entry(person, request, now, current, name)
-        saved = self._register.save(_record(person, request, now, current, name), entry, request.version)
+        saved = self._register.save(_record(person, request, now, current, entry, name), entry, request.version)
         if saved is Saved.SAVED:
             return Done(entry, now.date())
         if saved is Saved.ENTRY_CONDITION:
@@ -93,8 +94,7 @@ class EditRegister:
             stored.account,
             stored.secret,
             stored.reason,
-            stored.period_after,
-            stored.date_after and stored.date_after.isoformat(),
+            *_asked(stored),
         ) == (
             person.sub,
             request.action,
@@ -103,6 +103,7 @@ class EditRegister:
             request.reason,
             request.period_days,
             request.next_date,
+            request.renewed_on,
         )
         if not same:
             raise Refused(Code.BAD_REQUEST)
@@ -133,14 +134,36 @@ class EditRegister:
         return state.name
 
 
-def _new_date(request: Request) -> date | None:
-    return date.fromisoformat(request.next_date) if request.next_date else None
+def _asked(edit: Edit) -> tuple[int | None, str | None, str | None]:
+    """The period, next date and day of renewal that the request of a recorded edit had."""
+    period, day = edit.period_after, edit.date_after
+    if edit.action == Action.RENEW and period and day:
+        return None, None, (day - timedelta(days=period)).isoformat()
+    return period, day.isoformat() if day else None, None
+
+
+def _check_start(request: Request, current: Entry) -> None:
+    """A renewal is not before the start day. An entry that changed meanwhile is refused for that instead."""
+    is_opened = request.version == current.version
+    if is_opened and request.renewed_on and date.fromisoformat(request.renewed_on) < current.start_day:
+        raise Refused(Code.DATE_INVALID)
 
 
 def _entry(person: Person, request: Request, now: datetime, current: Entry | None, name: str) -> Entry:
-    """A new entry, or the current one with the new period and date."""
-    next_date, period = _new_date(request), request.period_days
-    assert next_date is not None and period is not None  # noqa: S101 - the shape of the action demands both
+    """A new entry, or the current one with the new period and date, or renewed."""
+    if request.renewed_on:
+        assert current is not None  # noqa: S101 - only an entry that exists is renewed
+        day = date.fromisoformat(request.renewed_on)
+        return replace(
+            current,
+            next_date=next_after(current, day),
+            start_day=day,
+            version=request.edit_id,
+            edited_by=person.user_name,
+            edited_at=now,
+        )
+    assert request.next_date and request.period_days  # noqa: S101 - the shape of the action demands both
+    next_date, period = date.fromisoformat(request.next_date), request.period_days
     if current is None:
         return Entry(
             request.account,
@@ -163,7 +186,9 @@ def _entry(person: Person, request: Request, now: datetime, current: Entry | Non
     )
 
 
-def _record(person: Person, request: Request, now: datetime, current: Entry | None, name: str) -> Edit:
+def _record(
+    person: Person, request: Request, now: datetime, current: Entry | None, entry: Entry | None, name: str
+) -> Edit:
     return Edit(
         change_id=request.edit_id,
         time=now,
@@ -178,7 +203,7 @@ def _record(person: Person, request: Request, now: datetime, current: Entry | No
         action=request.action,
         reason=request.reason,
         period_before=current.period_days if current else None,
-        period_after=request.period_days,
+        period_after=entry.period_days if entry else None,
         date_before=current.next_date if current else None,
-        date_after=_new_date(request),
+        date_after=entry.next_date if entry else None,
     )

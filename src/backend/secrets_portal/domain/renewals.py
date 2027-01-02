@@ -21,6 +21,7 @@ _COMMON = {"edit_id", "action", "account", "secret"}
 _FIELDS = {
     Action.REGISTER: _COMMON | {"period_days", "next_date"},
     Action.EDIT: _COMMON | {"version", "period_days", "next_date", "reason"},
+    Action.RENEW: _COMMON | {"version", "renewed_on", "reason"},
     Action.REMOVE: _COMMON | {"version", "reason"},
 }
 
@@ -42,6 +43,29 @@ class Entry:
 
 def days_left(entry: Entry, today: date) -> int:
     return (entry.next_date - today).days
+
+
+def next_after(entry: Entry, renewed_on: date) -> date:
+    """The next date of an entry that was renewed on that day."""
+    return renewed_on + timedelta(days=entry.period_days)
+
+
+class Status(StrEnum):
+    """What happened with the date of the register after a change of a secret."""
+
+    UPDATED = "updated"
+    # A newer renewal is registered.
+    KEPT = "kept"
+    NOT_UPDATED = "not_updated"
+    # It is not known whether the secret is registered or whether the date moved.
+    NOT_CHECKED = "not_checked"
+
+
+@dataclass(frozen=True)
+class Renewal:
+    status: Status
+    # The date of the entry, only when the status says which one it is.
+    next_date: date | None = None
 
 
 def ordered(entries: Iterable[Entry]) -> list[Entry]:
@@ -82,6 +106,7 @@ class Request:
     version: str | None = None
     period_days: int | None = None
     next_date: str | None = None
+    renewed_on: str | None = None
     reason: str | None = None
 
 
@@ -104,6 +129,7 @@ def _shape_is_right(values: dict[str, Any], fields: set[str]) -> bool:
         and ("version" not in fields or (is_text(values["version"]) and 0 < len(values["version"]) <= VERSION_LENGTH))
         and ("period_days" not in fields or type(values["period_days"]) is int)
         and ("next_date" not in fields or _is_day(values["next_date"]))
+        and ("renewed_on" not in fields or _is_day(values["renewed_on"]))
     )
 
 
@@ -118,19 +144,22 @@ def parse(document: str) -> Request:
     return Request(**values | {"action": Action(action)})
 
 
-def _date_is_right(text: str, today: date) -> bool:
+def _date_is_right(text: str, first: date, last: date) -> bool:
     try:
         day = date.fromisoformat(text)
     except ValueError:
         return False
-    return today <= day <= today + MAX_AHEAD
+    return first <= day <= last
 
 
 def check(request: Request, today: date) -> None:
     """Account, period, date and reason, in this order."""
     if request.account not in ACCOUNTS or (request.period_days is not None and request.period_days not in PERIODS):
         raise Refused(Code.BAD_REQUEST)
-    if request.next_date is not None and not _date_is_right(request.next_date, today):
+    if request.next_date is not None and not _date_is_right(request.next_date, today, today + MAX_AHEAD):
+        raise Refused(Code.DATE_INVALID)
+    # The first day that a renewal admits is the start day of the entry, which is read later.
+    if request.renewed_on is not None and not _date_is_right(request.renewed_on, date.min, today):
         raise Refused(Code.DATE_INVALID)
     if request.action is not Action.REGISTER and len(request.reason or "") not in REASON_LENGTH:
         raise Refused(Code.REASON_INVALID)

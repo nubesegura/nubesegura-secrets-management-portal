@@ -1323,6 +1323,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Period'**
   String get recordPeriod;
+
+  /// No description provided for @alreadyRenewed.
+  ///
+  /// In en, this message translates to:
+  /// **'Already renewed'**
+  String get alreadyRenewed;
+
+  /// No description provided for @alreadyRenewedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Already renewed?'**
+  String get alreadyRenewedTitle;
+
+  /// No description provided for @renewedOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Renewed on'**
+  String get renewedOn;
+
+  /// No description provided for @renewedOnOutOfRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a day from {start} to today.'**
+  String renewedOnOutOfRange(String start);
+
+  /// No description provided for @resultingDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Next date: {date}'**
+  String resultingDate(String date);
+
+  /// No description provided for @backToRenewal.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to the renewal'**
+  String get backToRenewal;
+
+  /// No description provided for @nextRenewal.
+  ///
+  /// In en, this message translates to:
+  /// **'Next renewal: {date}'**
+  String nextRenewal(String date);
+
+  /// No description provided for @nextRenewalKept.
+  ///
+  /// In en, this message translates to:
+  /// **'Next renewal: {date}. A newer renewal is already registered, so the date did not move.'**
+  String nextRenewalKept(String date);
+
+  /// No description provided for @nextRenewalField.
+  ///
+  /// In en, this message translates to:
+  /// **'Next renewal'**
+  String get nextRenewalField;
+
+  /// No description provided for @renewalNotUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'The secret changed, but its renewal date may not have been updated. Check its entry in Renewals. Only if the date did not move, use Already renewed with the day of this change.'**
+  String get renewalNotUpdated;
+
+  /// No description provided for @renewalNotChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'The secret changed. If it is in Renewals, check its date. Only if the date did not move, use Already renewed with the day of this change.'**
+  String get renewalNotChecked;
+
+  /// No description provided for @unknownRenew.
+  ///
+  /// In en, this message translates to:
+  /// **'If it is in Renewals and it did change, use Already renewed with the day of that change.'**
+  String get unknownRenew;
+
+  /// No description provided for @renewedOnHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'The day when the secret was changed, which may not be today. As 2 Apr 2027 or 2027-04-02.'**
+  String get renewedOnHelp;
 }
 
 class _AppLocalizationsDelegate

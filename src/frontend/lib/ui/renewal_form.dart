@@ -8,6 +8,7 @@ import '../app/app_theme.dart';
 import '../crypto/envelope.dart';
 import '../l10n/app_localizations.dart';
 import '../session/session.dart';
+import 'day_field.dart';
 import 'labels.dart';
 import 'reason_field.dart';
 
@@ -126,21 +127,6 @@ class _RenewalFormState extends State<RenewalForm> {
       ? l10n.dateNotRead
       : l10n.dateOutOfRange;
 
-  Future<void> _pickDate() async {
-    // The calendar of the picker works with local days.
-    DateTime local(DateTime day) => DateTime(day.year, day.month, day.day);
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: local(_validDate ?? _today),
-      firstDate: local(_today),
-      lastDate: local(_today.add(const Duration(days: maxDaysAhead))),
-      currentDate: local(_today),
-    );
-    if (picked == null || !mounted) return;
-    _date.text = formatDay(DateTime.utc(picked.year, picked.month, picked.day));
-    _changed();
-  }
-
   /// The first field that is wrong, or null.
   FocusNode? get _wrong {
     if (_entry == null && _account == null) return _accountFocus;
@@ -251,29 +237,19 @@ class _RenewalFormState extends State<RenewalForm> {
               gap,
               KeyedSubtree(
                 key: const ValueKey<String>('next date'),
-                child: TextField(
+                child: DayField(
                   controller: _date,
                   focusNode: _dateFocus,
-                  keyboardType: TextInputType.datetime,
-                  decoration: InputDecoration(
-                    labelText: l10n.nextDate,
-                    helperText: entry == null
-                        ? l10n.dateHelp
-                        : l10n.editDateHelp,
-                    helperMaxLines: 3,
-                    errorMaxLines: 4,
-                    errorText: _checked && _validDate == null
-                        ? _dateError(l10n)
-                        : null,
-                    border: const OutlineInputBorder(),
-                    suffixIcon: IconButton(
-                      tooltip: l10n.pickDate,
-                      icon: const Icon(Icons.calendar_today),
-                      onPressed: _pickDate,
-                    ),
-                  ),
-                  onChanged: (_) => _changed(),
-                  onSubmitted: (_) => _save(),
+                  label: l10n.nextDate,
+                  helper: entry == null ? l10n.dateHelp : l10n.editDateHelp,
+                  error: _checked && _validDate == null
+                      ? _dateError(l10n)
+                      : null,
+                  first: _today,
+                  last: _today.add(const Duration(days: maxDaysAhead)),
+                  today: _today,
+                  onChanged: _changed,
+                  onSubmitted: _save,
                 ),
               ),
               if (entry != null) ...<Widget>[

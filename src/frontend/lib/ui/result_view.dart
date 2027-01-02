@@ -11,12 +11,14 @@ class ResultView extends StatelessWidget {
     super.key,
     required this.outcome,
     required this.secret,
+    required this.backLabel,
     required this.onBack,
     required this.onHistory,
   });
 
   final ChangeOutcome outcome;
   final String secret;
+  final String backLabel;
   final VoidCallback onBack;
   final VoidCallback onHistory;
 
@@ -48,6 +50,14 @@ class ResultView extends StatelessWidget {
     };
     final DateTime? time = outcome.time;
     final String? cause = causeText(l10n, outcome.cause);
+    final DateTime? next = outcome.renewal?.nextDate;
+    // Notes under the result: a date that did not move is not a failure of
+    // the change.
+    final String? date = switch (outcome.renewal?.status) {
+      RenewalStatus.notUpdated => l10n.renewalNotUpdated,
+      RenewalStatus.notChecked => l10n.renewalNotChecked,
+      _ => null,
+    };
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.lg),
@@ -74,9 +84,21 @@ class ResultView extends StatelessWidget {
                 if (time != null) formatTime(time),
                 secret,
                 if (outcome.status == ChangeStatus.changed) l10n.useNewValue,
+                if (next != null)
+                  outcome.renewal!.status == RenewalStatus.kept
+                      ? l10n.nextRenewalKept(formatDay(next))
+                      : l10n.nextRenewal(formatDay(next)),
+                if (outcome.status == ChangeStatus.unknown) l10n.unknownRenew,
               ]) ...<Widget>[
                 const SizedBox(height: AppSpacing.sm),
                 Text(line, textAlign: TextAlign.center),
+              ],
+              if (date != null) ...<Widget>[
+                const SizedBox(height: AppSpacing.md),
+                Semantics(
+                  liveRegion: true,
+                  child: MarkLine.warning(context, date),
+                ),
               ],
               if (outcome.noticeFailed) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
@@ -86,7 +108,7 @@ class ResultView extends StatelessWidget {
               FilledButton(
                 autofocus: true,
                 onPressed: onBack,
-                child: Text(l10n.backToSecrets),
+                child: Text(backLabel),
               ),
               const SizedBox(height: AppSpacing.sm),
               TextButton(onPressed: onHistory, child: Text(l10n.viewInHistory)),

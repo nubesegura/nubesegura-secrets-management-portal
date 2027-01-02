@@ -134,7 +134,9 @@ paths:
         For the group `SecOps` only. The account, the secret, the way, the key name and the reason are read only from
         `context`. The same `change_id` with the same person and context returns the stored result without writing
         again, or `unknown` with cause `in_progress` while the first request runs. A page that gets no answer, a 502
-        or a 504 waits 2 seconds, sends the same body once more and then shows "Unknown".
+        or a 504 waits 2 seconds, sends the same body once more and then shows "Unknown". After a `changed` result,
+        the register of renewals moves the date of the entry, if there is one (`renewal`). The register never changes
+        the result of the change, and `rejected`, `failed` and `unknown` never touch it.
       requestBody:
         required: true
         content:
@@ -157,6 +159,7 @@ paths:
                 cause: null
                 time: '2026-12-31T15:04:05Z'
                 notice: sent
+                renewal: {status: updated, next_date: '2027-03-31'}
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -361,11 +364,12 @@ paths:
                 error: {code: renewals_not_available, reference: example-request-id}
     post:
       operationId: editRenewals
-      summary: Register, edit or remove an entry
+      summary: Register, edit, renew or remove an entry
       description: >-
         For the group `SecOps` only, checked at each request. The body has 4,096 bytes at most. The entry and its record
         are saved together or not at all. The same `edit_id` with the same person, action, account, secret, reason,
-        period and date answers 200 with the entry as it is now (`null` for `remove`) without writing again. A page that
+        period and date (`next_date` or `renewed_on`) answers 200 with the entry as it is now (`null` for `remove`)
+        without writing again. A page that
         gets no answer, a 502 or a 504 waits 2 seconds and sends the same body once more.
       requestBody:
         required: true
@@ -668,6 +672,7 @@ components:
       oneOf:
         - $ref: '#/components/schemas/RenewalRegister'
         - $ref: '#/components/schemas/RenewalChange'
+        - $ref: '#/components/schemas/RenewalRenew'
         - $ref: '#/components/schemas/RenewalRemove'
     EditId:
       type: string
@@ -713,6 +718,28 @@ components:
           $ref: '#/components/schemas/Period'
         next_date:
           $ref: '#/components/schemas/NextDate'
+        reason:
+          $ref: '#/components/schemas/EditReason'
+    RenewalRenew:
+      type: object
+      description: >-
+        "Already renewed". The entry gets `start_day` = `renewed_on` and `next_date` = `renewed_on` plus its period.
+      additionalProperties: false
+      required: [edit_id, action, account, secret, version, renewed_on, reason]
+      properties:
+        edit_id:
+          $ref: '#/components/schemas/EditId'
+        action: {const: renew}
+        account:
+          $ref: '#/components/schemas/Slug'
+        secret: {type: string, minLength: 1}
+        version: {type: string, minLength: 1, maxLength: 64}
+        renewed_on:
+          type: string
+          format: date
+          description: >-
+            Day of the renewal, in UTC: from the `start_day` of the entry to today, both included. Any other day is
+            400 `date_invalid`.
         reason:
           $ref: '#/components/schemas/EditReason'
     RenewalRemove:
@@ -902,7 +929,7 @@ components:
     ChangeResult:
       type: object
       additionalProperties: false
-      required: [change_id, result, cause, time, notice]
+      required: [change_id, result, cause, time, notice, renewal]
       properties:
         change_id:
           type: string
@@ -915,6 +942,13 @@ components:
         notice:
           type: string
           enum: [sent, failed]
+        renewal:
+          description: >-
+            What happened with the date of the register. `null` when the result is not `changed` or the secret is not
+            registered.
+          oneOf:
+            - $ref: '#/components/schemas/Renewal'
+            - type: 'null'
       oneOf:
         - properties: {result: {const: changed}, cause: {type: 'null'}}
         - properties:
@@ -926,6 +960,23 @@ components:
         - properties:
             result: {const: unknown}
             cause: {$ref: '#/components/schemas/UnknownCause'}
+    Renewal:
+      type: object
+      description: >-
+        `updated`: the date moved, `next_date` is the new one. `kept`: a newer renewal is already registered,
+        `next_date` is the present one. `not_updated`: the date did not move. `not_checked`: it is not known whether
+        the secret is registered or whether the date moved. After the last two the page tells the user to use
+        "Already renewed".
+      additionalProperties: false
+      required: [status, next_date]
+      properties:
+        status:
+          type: string
+          enum: [updated, kept, not_updated, not_checked]
+        next_date:
+          type: [string, 'null']
+          format: date
+          description: A day for `updated` and `kept`; `null` for `not_updated` and `not_checked`.
     RejectedCause:
       type: string
       enum:
@@ -1016,6 +1067,11 @@ components:
           type: string
           enum: [sent, failed, not_confirmed]
         practice: {type: boolean}
+        next_date:
+          type: string
+          format: date
+          description: >-
+            New next date of the register that this change set. Present only when the change moved it.
       oneOf:
         - properties: {result: {const: changed}, cause: {type: 'null'}}
         - properties:
@@ -1085,7 +1141,7 @@ components:
         practice: {type: boolean}
         action:
           type: string
-          enum: [register, edit, remove]
+          enum: [register, edit, renew, remove]
           description: Later versions can add actions.
         period_before: {type: [integer, 'null']}
         period_after: {type: [integer, 'null']}

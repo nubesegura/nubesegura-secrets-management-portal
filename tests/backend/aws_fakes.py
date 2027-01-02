@@ -208,8 +208,6 @@ class Register:
             raise ReadTimeoutError(endpoint_url="https://x")
 
     def _apply(self, record: dict[str, Any], change: dict[str, Any]) -> None:
-        put = record["Put"]
-        assert (put["TableName"], put["ConditionExpression"]) == ("table", "attribute_not_exists(change_id)")
         ((operation, write),) = change.items()
         assert write["TableName"] == "register"
         key_of = write["Item"] if operation == "Put" else write["Key"]
@@ -221,11 +219,25 @@ class Register:
         else:
             assert write["ConditionExpression"] == "#version = :opened"
             holds = current is not None and current["version"] == write["ExpressionAttributeValues"][":opened"]
-        change_id = put["Item"]["change_id"]["S"]
-        reasons = [change_id in self.records.items, not holds]
+        # The record of an edit is new; the one of a change gets its new date once.
+        if "Put" in record:
+            put = record["Put"]
+            assert (put["TableName"], put["ConditionExpression"]) == ("table", "attribute_not_exists(change_id)")
+            change_id = put["Item"]["change_id"]["S"]
+            refused, item = change_id in self.records.items, dict(put["Item"])
+        else:
+            update = record["Update"]
+            condition = "attribute_exists(change_id) AND attribute_not_exists(next_date)"
+            assert (update["TableName"], update["ConditionExpression"]) == ("table", condition)
+            assert update["UpdateExpression"] == "SET next_date = :date"
+            change_id = update["Key"]["change_id"]["S"]
+            stored = self.records.items.get(change_id)
+            refused = stored is None or "next_date" in stored
+            item = (stored or {}) | {"next_date": update["ExpressionAttributeValues"][":date"]}
+        reasons = [refused, not holds]
         if any(reasons):
             raise cancelled(*("ConditionalCheckFailed" if failed else "None" for failed in reasons))
-        self.records.items[change_id] = dict(put["Item"])
+        self.records.items[change_id] = item
         if operation == "Put":
             self.entries[key] = dict(write["Item"])
         elif operation == "Delete":

@@ -49,6 +49,7 @@ class ChangeScreen extends StatefulWidget {
     required this.seal,
     required this.onAccessRefused,
     required this.clipboard,
+    required this.backLabel,
     required this.onBack,
     required this.onHistory,
     required this.clock,
@@ -59,6 +60,9 @@ class ChangeScreen extends StatefulWidget {
   final Seal seal;
   final VoidCallback onAccessRefused;
   final ClipboardBlock clipboard;
+
+  /// Names where [onBack] goes.
+  final String backLabel;
   final VoidCallback onBack;
   final VoidCallback onHistory;
   final Clock clock;
@@ -260,6 +264,7 @@ class _ChangeScreenState extends State<ChangeScreen> {
       return ResultView(
         outcome: outcome,
         secret: _item.name,
+        backLabel: widget.backLabel,
         onBack: widget.onBack,
         onHistory: widget.onHistory,
       );
@@ -281,7 +286,7 @@ class _ChangeScreenState extends State<ChangeScreen> {
               : MessageView(
                   icon: Icons.block,
                   message: whyNotText(l10n, data.whyNot!),
-                  primary: MessageAction(l10n.backToSecrets, widget.onBack),
+                  primary: MessageAction(widget.backLabel, widget.onBack),
                 ),
       },
     );

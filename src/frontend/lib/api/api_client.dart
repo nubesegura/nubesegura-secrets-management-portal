@@ -245,17 +245,22 @@ class ApiClient {
       if (status == 200) {
         if (answer
             case {
-              'change_id': final String id,
-              'result': final String result,
-              'cause': final String? cause,
-              'time': final String time,
-              'notice': final String notice,
-            }
+                  'change_id': final String id,
+                  'result': final String result,
+                  'cause': final String? cause,
+                  'time': final String time,
+                  'notice': final String notice,
+                } &&
+                final Map<String, Object?> fields
             when id == changeId) {
           final DateTime at = DateTime.parse(time);
           final bool noticeFailed = notice != 'sent';
           return switch (result) {
-            'changed' => ChangeOutcome.changed(at, noticeFailed: noticeFailed),
+            'changed' => ChangeOutcome.changed(
+              at,
+              noticeFailed: noticeFailed,
+              renewal: ChangeRenewal.fromJson(fields['renewal']),
+            ),
             'failed' || 'rejected' => ChangeOutcome.notChanged(
               cause,
               time: at,

@@ -9,7 +9,7 @@ import pytest
 from aws_fakes import Table
 from botocore.exceptions import ClientError, ReadTimeoutError
 
-from secrets_portal.adapters.outbound import dynamodb_records, sns_notifier
+from secrets_portal.adapters.outbound import dynamodb_edits, dynamodb_records, sns_notifier
 from secrets_portal.application.ports.records import RecordUnavailableError
 from secrets_portal.domain.causes import Cause, Result
 from secrets_portal.domain.notice import notice_of
@@ -136,7 +136,9 @@ def test_publish_reports_only_whether_it_was_accepted(caplog: pytest.LogCaptureF
     assert [record.getMessage() for record in caplog.records][:1] == ["notice_failed"]
 
 
-@pytest.mark.parametrize("create", [dynamodb_records.create_client, sns_notifier.create_client])
+@pytest.mark.parametrize(
+    "create", [dynamodb_records.create_client, dynamodb_edits.create_client, sns_notifier.create_client]
+)
 def test_writes_have_one_attempt(create: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-2")
     config = create().meta.config

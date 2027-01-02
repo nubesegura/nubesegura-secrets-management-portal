@@ -196,6 +196,8 @@ class RecordView extends StatelessWidget {
         ] else ...<Widget>[
           _field(context, l10n.reviewWay, way),
           _field(context, l10n.reason, reason ?? l10n.notRead),
+          if (record.nextDate case final DateTime next)
+            _field(context, l10n.nextRenewalField, formatDay(next)),
           _gap(switch (record.notice) {
             Notice.sent => MarkLine(l10n.noticeSent, icon: Icons.mail_outline),
             Notice.failed => MarkLine.warning(context, l10n.noticeNotSent),

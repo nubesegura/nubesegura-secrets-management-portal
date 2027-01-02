@@ -750,4 +750,55 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get recordPeriod => 'Period';
+
+  @override
+  String get alreadyRenewed => 'Already renewed';
+
+  @override
+  String get alreadyRenewedTitle => 'Already renewed?';
+
+  @override
+  String get renewedOn => 'Renewed on';
+
+  @override
+  String renewedOnOutOfRange(String start) {
+    return 'Choose a day from $start to today.';
+  }
+
+  @override
+  String resultingDate(String date) {
+    return 'Next date: $date';
+  }
+
+  @override
+  String get backToRenewal => 'Back to the renewal';
+
+  @override
+  String nextRenewal(String date) {
+    return 'Next renewal: $date';
+  }
+
+  @override
+  String nextRenewalKept(String date) {
+    return 'Next renewal: $date. A newer renewal is already registered, so the date did not move.';
+  }
+
+  @override
+  String get nextRenewalField => 'Next renewal';
+
+  @override
+  String get renewalNotUpdated =>
+      'The secret changed, but its renewal date may not have been updated. Check its entry in Renewals. Only if the date did not move, use Already renewed with the day of this change.';
+
+  @override
+  String get renewalNotChecked =>
+      'The secret changed. If it is in Renewals, check its date. Only if the date did not move, use Already renewed with the day of this change.';
+
+  @override
+  String get unknownRenew =>
+      'If it is in Renewals and it did change, use Already renewed with the day of that change.';
+
+  @override
+  String get renewedOnHelp =>
+      'The day when the secret was changed, which may not be today. As 2 Apr 2027 or 2027-04-02.';
 }

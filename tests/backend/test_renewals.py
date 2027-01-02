@@ -85,7 +85,9 @@ class World:
         values: dict[str, Any] = {"edit_id": edit_id(number), "action": action, "account": "develop", "secret": SECRET}
         if action != "register":
             values |= {"version": edit_id(1), "reason": REASON}
-        if action != "remove":
+        if action == "renew":
+            values |= {"renewed_on": "2027-01-02"}
+        elif action != "remove":
             values |= {"period_days": 90, "next_date": "2027-01-14"}
         sent = event("POST /api/renewals", f"IdentityCenter_{user}", subject=f"sub-{user}")
         sent["body"] = json.dumps(values | changes) if raw is None else raw
@@ -262,7 +264,12 @@ def test_an_account_that_is_not_connected_only_admits_remove() -> None:
         ("edit", {"secret": "demo/gone-AbCdEf"}, (409, "changed_meanwhile")),
         ("edit", {"next_date": "2027-01-01"}, (400, "date_invalid")),
         ("edit", {"reason": "short"}, (400, "reason_invalid")),
-        ("renew", {}, (400, "bad_request")),
+        ("renew", {"next_date": "2027-02-01"}, (400, "bad_request")),
+        ("renew", {"renewed_on": "today"}, (400, "bad_request")),
+        ("renew", {"renewed_on": "2026-02-30"}, (400, "date_invalid")),
+        ("renew", {"reason": "short"}, (400, "reason_invalid")),
+        ("renew", {"version": edit_id(9), "renewed_on": "2026-12-01"}, (409, "changed_meanwhile")),
+        ("renew", {"secret": "demo/gone-AbCdEf"}, (409, "changed_meanwhile")),
     ],
 )
 def test_a_refused_edit_saves_nothing(action: str, changes: dict[str, str], expected: tuple[int, str]) -> None:
@@ -563,3 +570,60 @@ def test_the_history_function_imports_nothing_that_writes() -> None:
     assert not {"dynamodb_edits", "edit_register", "secrets_manager", "kms_envelope"} & {
         name.rsplit(".", 1)[-1] for name in done.stdout.split()
     }
+
+
+# Registered on 2 January and renewed on the 12th.
+@pytest.mark.parametrize(
+    ("renewed_on", "next_date"),
+    [
+        ("2027-01-01", None),
+        ("2027-01-02", "2027-04-02"),
+        ("2027-01-12", "2027-04-12"),
+        ("2027-01-13", None),
+    ],
+    ids=["before the start day", "on the start day", "today", "tomorrow"],
+)
+def test_already_renewed_from_the_start_day_to_today(renewed_on: str, next_date: str | None) -> None:
+    world = registered()
+    world.now = NOW + timedelta(days=10)
+    before = world.snapshot()
+    response = world.post("renew", 2, renewed_on=renewed_on)
+    if next_date is None:
+        assert code(response) == (400, "date_invalid") and world.snapshot() == before
+        return
+    entry = body(response)["entry"]
+    assert (entry["start_day"], entry["next_date"], entry["period_days"]) == (renewed_on, next_date, 90)
+    assert (entry["version"], entry["edited_at"][:10]) == (edit_id(2), "2027-01-12")
+    assert body(world.listed())["entries"] == [entry]
+    (shown,) = [record for record in body(world.past())["records"] if record["change_id"] == edit_id(2)]
+    assert (shown["action"], shown["reason"], shown["period_before"], shown["period_after"]) == (
+        "renew",
+        REASON,
+        90,
+        90,
+    )
+    assert (shown["date_before"], shown["date_after"]) == ("2027-01-14", next_date)
+    assert not world.topic.sent
+
+
+def test_the_same_renewal_again_and_the_same_id_for_another_day() -> None:
+    world = registered()
+    world.now = NOW + timedelta(days=10)
+    first = body(world.post("renew", 2, renewed_on="2027-01-05"))
+    saved = world.snapshot()
+    assert body(world.post("renew", 2, renewed_on="2027-01-05")) == first
+    assert code(world.post("renew", 2, renewed_on="2027-01-06")) == (400, "bad_request")
+    assert world.snapshot() == saved
+
+
+def test_already_renewed_on_a_leap_day() -> None:
+    world = World()
+    world.now = datetime(2028, 2, 29, 23, 59, 59, tzinfo=UTC)
+    assert world.post("register", next_date="2028-03-30", period_days=365)["statusCode"] == 200
+    entry = body(world.post("renew", 2, renewed_on="2028-02-29"))["entry"]
+    assert (entry["next_date"], entry["days_left"]) == ("2029-02-28", 365)
+
+
+def test_an_account_that_is_not_connected_does_not_admit_a_renewal() -> None:
+    world = registered(ACCOUNT_SLUGS="develop")
+    assert code(world.post("renew", 2, account="production")) == (503, "account_not_available")

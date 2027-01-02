@@ -41,6 +41,27 @@ final Map<String, Reach> _screens = <String, Reach>{
     await tapText(tester, 'Review change');
   },
   'result_changed': (WidgetTester tester, Harness h) => _send(tester),
+  'result_next_date': (WidgetTester tester, Harness h) async {
+    h.answers.add(
+      Harness.result(
+        'changed',
+        renewal: <String, String>{
+          'status': 'updated',
+          'next_date': dayFromToday(90),
+        },
+      ),
+    );
+    await _send(tester);
+  },
+  'result_date_not_updated': (WidgetTester tester, Harness h) async {
+    h.answers.add(
+      Harness.result(
+        'changed',
+        renewal: <String, String>{'status': 'not_updated'},
+      ),
+    );
+    await _send(tester);
+  },
   'history_results': (WidgetTester tester, Harness h) =>
       tapText(tester, 'History'),
   'history_record': (WidgetTester tester, Harness h) async {

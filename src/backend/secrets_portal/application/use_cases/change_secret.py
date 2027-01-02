@@ -1,5 +1,7 @@
 """One attempt to change a secret, in the order of the design: record, write, move, record, email.
 
+Only after all of it, and only for a secret that changed, the date of the register of renewals is moved.
+
 From the step that can change what applications read, only proof that nothing was written gives `rejected` or
 `failed`; every doubt is `unknown`.
 """
@@ -15,11 +17,13 @@ from secrets_portal.application.ports.accounts import Accounts, SecretSession, W
 from secrets_portal.application.ports.envelope import Envelope
 from secrets_portal.application.ports.notices import Notifier
 from secrets_portal.application.ports.records import RecordStore, RecordUnavailableError
+from secrets_portal.application.use_cases.move_date import MoveDate
 from secrets_portal.domain.accounts import ACCOUNTS, REGION
 from secrets_portal.domain.causes import AttemptError, Cause, Failed, Rejected, Result
 from secrets_portal.domain.context import Context, parse_context, readable_fields, require_user
 from secrets_portal.domain.notice import notice_of
 from secrets_portal.domain.records import Attempt, Record
+from secrets_portal.domain.renewals import Renewal
 from secrets_portal.domain.secrets import CURRENT, PREVIOUS, SecretState, is_secret_id
 from secrets_portal.domain.values import change_one_key, check_new_value
 
@@ -63,6 +67,8 @@ class Answer:
     notice_sent: bool
     # The request had already been recorded: this is what happened with it.
     repeated: bool = False
+    # None unless the secret changed and it is, or may be, in the register of renewals.
+    renewal: Renewal | None = None
 
 
 class NotRecordedError(Exception):
@@ -76,6 +82,7 @@ class ChangeSecret:
         accounts: Accounts,
         records: RecordStore,
         notifier: Notifier,
+        dates: MoveDate,
         *,
         practice: bool,
         monotonic: Callable[[], float],
@@ -84,6 +91,7 @@ class ChangeSecret:
         self._accounts = accounts
         self._records = records
         self._notifier = notifier
+        self._dates = dates
         self._practice = practice
         self._monotonic = monotonic
 
@@ -96,7 +104,10 @@ class ChangeSecret:
             if repeated:
                 return repeated
             return self._end_as_new(attempt, (Result.REJECTED, Cause.REPEATED_ID))
-        return self._finish(attempt, self._apply(attempt.change_id, version_id, person, request, time_left))
+        done = self._finish(attempt, self._apply(attempt.change_id, version_id, person, request, time_left))
+        if done.result is Result.CHANGED:
+            done = replace(done, renewal=self._dates.after_change(attempt, time_left))
+        return done
 
     def refuse(self, person: Person, context: str | None, cause: Cause) -> Answer:
         """Record and notify a request that is refused before it is read."""
@@ -150,7 +161,10 @@ class ChangeSecret:
             )
         if stored is None or any(getattr(stored.attempt, name) != getattr(attempt, name) for name in _SAME):
             return None
-        return _stored_answer(stored)
+        answer = _stored_answer(stored)
+        if answer.result is Result.CHANGED:
+            answer = replace(answer, renewal=self._dates.of_record(stored))
+        return answer
 
     def _end_as_new(self, attempt: Attempt, outcome: Outcome) -> Answer:
         """A number that is already used: the attempt gets one of the server."""

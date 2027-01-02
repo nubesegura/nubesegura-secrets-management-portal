@@ -74,7 +74,9 @@ def _filters(query: Mapping[str, str]) -> tuple[Filters, str | None]:
 
 def _shown(record: Record) -> dict[str, Any]:
     attempt = record.attempt
-    return {
+    # Only a change that moved a date of the register says so.
+    moved = {"next_date": record.next_date.isoformat()} if record.next_date else {}
+    return moved | {
         "kind": "change",
         "change_id": attempt.change_id,
         "time": _stamp(attempt.time),

@@ -21,6 +21,8 @@ class RenewalsScreen extends StatefulWidget {
     required this.onOpen,
     required this.onClose,
     required this.onRegister,
+    required this.onChange,
+    required this.onRenew,
     required this.onEdit,
     required this.onRemove,
   });
@@ -36,6 +38,8 @@ class RenewalsScreen extends StatefulWidget {
   final VoidCallback onOpen;
   final VoidCallback onClose;
   final VoidCallback onRegister;
+  final ValueChanged<RenewalEntry> onChange;
+  final ValueChanged<RenewalEntry> onRenew;
   final VoidCallback onEdit;
   final ValueChanged<RenewalEntry> onRemove;
 
@@ -148,6 +152,8 @@ class _RenewalsScreenState extends State<RenewalsScreen> {
     onlyRemove: widget.browser.onlyRemove(open),
     notice: widget.browser.notice,
     canEdit: widget.canEdit,
+    onChange: () => widget.onChange(open),
+    onRenew: () => widget.onRenew(open),
     onEdit: widget.onEdit,
     onRemove: () => widget.onRemove(open),
     onClose: onClose,

@@ -215,7 +215,7 @@ void main() {
 
     expect(at(tester), '/renewals/entry');
     expect(find.text('Edited by demo.user'), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, 'Edit'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Edit'), findsOneWidget);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
 

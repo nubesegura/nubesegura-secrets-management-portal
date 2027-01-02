@@ -22,6 +22,7 @@ from secrets_portal.application.ports.register import RegisterStore
 from secrets_portal.application.use_cases.authorize import Authorizer
 from secrets_portal.application.use_cases.change_secret import ChangeSecret
 from secrets_portal.application.use_cases.edit_register import EditRegister
+from secrets_portal.application.use_cases.move_date import MoveDate
 from secrets_portal.application.use_cases.read_secrets import ReadSecrets
 from secrets_portal.config.common import build
 from secrets_portal.config.settings import Settings
@@ -58,19 +59,20 @@ def build_change(
         opener = envelope or kms_envelope.KmsEnvelope(kms_envelope.create_client(), settings.key_id)
         targets = accounts or secrets_manager.SecretsAccounts(secrets_manager.create_sts_client(), role_arns(settings))
         store = records or dynamodb_records.DynamoRecords(dynamodb_records.create_client(), settings.records_table)
+        entries = register or dynamodb_edits.DynamoEdits(
+            dynamodb_edits.create_client(), settings.renewals_table, settings.records_table
+        )
         change = ChangeSecret(
             opener,
             targets,
             store,
             notifier or sns_notifier.SnsNotifier(sns_notifier.create_client(), settings.attempts_topic_arn),
+            MoveDate(entries),
             practice=settings.mode == "practice",
             monotonic=time.monotonic,
         )
         edit = EditRegister(
-            register
-            or dynamodb_edits.DynamoEdits(
-                dynamodb_edits.create_client(), settings.renewals_table, settings.records_table
-            ),
+            entries,
             store,
             targets,
             connected=frozenset(account.slug for account in settings.accounts),

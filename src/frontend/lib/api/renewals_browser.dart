@@ -50,6 +50,9 @@ class RenewalsBrowser extends ChangeNotifier {
       <String, ({String secret, String editId})>{};
 
   final Map<String, SecretMark> _marks = <String, SecretMark>{};
+
+  /// The registered secrets as their accounts list them.
+  final Map<String, SecretItem> _items = <String, SecretItem>{};
   List<Account> _accounts = const <Account>[];
   bool _checks = false;
   bool _started = false;
@@ -60,6 +63,18 @@ class RenewalsBrowser extends ChangeNotifier {
   /// A mark that is certain leaves only "Remove".
   bool onlyRemove(RenewalEntry entry) =>
       markOf(entry) != null && markOf(entry) != SecretMark.unchecked;
+
+  /// What the form of a new value takes. Until the account was read only the
+  /// names are known, and the form itself asks whether it can be changed.
+  SecretItem secretOf(RenewalEntry entry) =>
+      _items[entry.key] ??
+      SecretItem(
+        secret: entry.secret,
+        name: entry.name,
+        description: null,
+        lastChanged: null,
+        whyNot: null,
+      );
 
   RenewalEntry? _entry(String? key) =>
       data?.entries.where((RenewalEntry e) => e.key == key).firstOrNull;
@@ -126,7 +141,11 @@ class RenewalsBrowser extends ChangeNotifier {
       }
       if (request != _newest) return;
       for (final RenewalEntry e in entries) {
-        final SecretMark? mark = _markIn(secrets, e);
+        final SecretItem? item = secrets?.secrets
+            .where((SecretItem s) => s.secret == e.secret)
+            .firstOrNull;
+        if (item != null) _items[e.key] = item;
+        final SecretMark? mark = _markIn(secrets, item);
         if (mark == null) {
           _marks.remove(e.key);
         } else {
@@ -137,11 +156,8 @@ class RenewalsBrowser extends ChangeNotifier {
     }
   }
 
-  SecretMark? _markIn(SecretList? list, RenewalEntry entry) {
+  SecretMark? _markIn(SecretList? list, SecretItem? item) {
     if (list == null) return SecretMark.unchecked;
-    final SecretItem? item = list.secrets
-        .where((SecretItem s) => s.secret == entry.secret)
-        .firstOrNull;
     if (item == null) {
       return list.complete ? SecretMark.gone : SecretMark.unchecked;
     }
@@ -225,6 +241,7 @@ class RenewalsBrowser extends ChangeNotifier {
     focusRow = null;
     _selected = null;
     _marks.clear();
+    _items.clear();
     locked = false;
     written(false);
   }

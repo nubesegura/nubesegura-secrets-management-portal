@@ -179,26 +179,67 @@ class SecretForm {
 
 enum ChangeStatus { changed, notChanged, unknown }
 
+/// What a change did to the next date of a registered secret.
+enum RenewalStatus { updated, kept, notUpdated, notChecked }
+
+/// The register as a change left it.
+class ChangeRenewal {
+  const ChangeRenewal(this.status, [this.nextDate]);
+
+  /// Null when the secret is not registered, or for a server of another
+  /// version. It never fails: the secret did change, whatever it says of the
+  /// date, so what cannot be read is a date to check.
+  static ChangeRenewal? fromJson(Object? json) {
+    if (json == null) return null;
+    const ChangeRenewal unread = ChangeRenewal(RenewalStatus.notChecked);
+    if (json case {'status': final String status}) {
+      if (status == 'not_updated') {
+        return const ChangeRenewal(RenewalStatus.notUpdated);
+      }
+      final RenewalStatus? moved = switch (status) {
+        'updated' => RenewalStatus.updated,
+        'kept' => RenewalStatus.kept,
+        _ => null,
+      };
+      if (json case {'next_date': final String text} when moved != null) {
+        final DateTime? date = DateTime.tryParse('${text}T00:00:00Z');
+        if (date != null) return ChangeRenewal(moved, date);
+      }
+    }
+    return unread;
+  }
+
+  final RenewalStatus status;
+
+  /// Only of `updated` and `kept`.
+  final DateTime? nextDate;
+}
+
 /// What the page knows about one attempt.
 class ChangeOutcome {
-  const ChangeOutcome.changed(this.time, {required this.noticeFailed})
-    : status = ChangeStatus.changed,
-      cause = null,
-      checkAccess = false;
+  const ChangeOutcome.changed(
+    this.time, {
+    required this.noticeFailed,
+    this.renewal,
+  }) : status = ChangeStatus.changed,
+       cause = null,
+       checkAccess = false;
 
   const ChangeOutcome.notChanged(
     this.cause, {
     this.time,
     this.noticeFailed = false,
     this.checkAccess = false,
-  }) : status = ChangeStatus.notChanged;
+  }) : status = ChangeStatus.notChanged,
+       renewal = null;
 
   const ChangeOutcome.unknown({
     this.time,
     this.noticeFailed = false,
     this.checkAccess = false,
   }) : status = ChangeStatus.unknown,
-       cause = null;
+       cause = null,
+       renewal = null;
 
   final ChangeStatus status;
 
@@ -209,6 +250,9 @@ class ChangeOutcome {
 
   /// The server refused the access, which has to be read again.
   final bool checkAccess;
+
+  /// Only of a change that was made.
+  final ChangeRenewal? renewal;
 }
 
 /// A change of a secret, or an edit of the register of renewals.
@@ -240,6 +284,7 @@ class HistoryRecord {
     this.periodAfter,
     this.dateBefore,
     this.dateAfter,
+    this.nextDate,
   });
 
   factory HistoryRecord.fromJson(Object? json) {
@@ -291,6 +336,7 @@ class HistoryRecord {
         periodAfter: _optional<int>(fields['period_after']),
         dateBefore: _day(fields['date_before']),
         dateAfter: _day(fields['date_after']),
+        nextDate: _day(fields['next_date']),
       );
     }
     _invalid();
@@ -314,6 +360,9 @@ class HistoryRecord {
   final Notice notice;
   final bool practice;
   final RecordKind kind;
+
+  /// The next renewal that a change set; null when it moved no date.
+  final DateTime? nextDate;
 
   /// What follows is only of an edit, and null where it does not exist.
 
