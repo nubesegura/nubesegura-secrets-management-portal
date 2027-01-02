@@ -7,10 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:secrets_portal/api/api_client.dart';
 
 import '../support/fakes.dart';
+import '../support/golden.dart';
 import '../support/screens.dart';
-
-/// Brings the screen to a state of the brief.
-typedef Reach = Future<void> Function(WidgetTester tester, Harness h);
 
 Future<void> _send(WidgetTester tester) async {
   await openSecret(tester);
@@ -63,61 +61,15 @@ final Map<String, Reach> _screens = <String, Reach>{
 };
 
 void main() {
-  Future<void> golden(
-    WidgetTester tester,
-    String name,
-    Reach reach, {
-    required Size size,
-    required ThemeMode mode,
-  }) async {
-    final Harness h = Harness();
+  goldens(
+    _screens,
     // The accounts are read at login, so this state is set before.
-    if (name.startsWith('secrets_no_accounts')) {
-      h.accounts = <Map<String, String>>[];
-    }
-    await open(tester, h, size: size, mode: mode);
-    await reach(tester, h);
-    // Without the blink of the cursor.
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.pumpAndSettle();
-
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('images/$name.png'),
-    );
-  }
-
-  const Map<String, Size> devices = <String, Size>{'phone': phone, 'web': web};
-  for (final MapEntry<String, Reach> screen in _screens.entries) {
-    for (final MapEntry<String, Size> device in devices.entries) {
-      for (final ThemeMode mode in <ThemeMode>[
-        ThemeMode.light,
-        ThemeMode.dark,
-      ]) {
-        final String name = '${screen.key}_${device.key}_${mode.name}';
-        testWidgets(
-          name,
-          (WidgetTester tester) => golden(
-            tester,
-            name,
-            screen.value,
-            size: device.value,
-            mode: mode,
-          ),
-        );
+    arrange: (String name, Harness h) {
+      if (name.startsWith('secrets_no_accounts')) {
+        h.accounts = <Map<String, String>>[];
       }
-    }
-  }
+    },
+  );
 
-  testWidgets('change_one_key_phone_large_text', (WidgetTester tester) async {
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await golden(
-      tester,
-      'change_one_key_phone_large_text',
-      _screens['change_one_key']!,
-      size: phone,
-      mode: ThemeMode.light,
-    );
-  });
+  largeTextGolden('change_one_key', _screens['change_one_key']!);
 }

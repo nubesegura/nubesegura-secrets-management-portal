@@ -65,6 +65,28 @@ class HistoryFilterFields extends StatelessWidget {
             secret: f.secret,
             person: f.person,
             result: f.result,
+            type: f.type,
+          ),
+        ),
+      ),
+      _choice<RecordKind>(
+        l10n.typeFilter,
+        f.type,
+        <(String, RecordKind)>[
+          (l10n.typeChanges, RecordKind.change),
+          (l10n.typeRenewals, RecordKind.renewal),
+        ],
+        l10n,
+        (RecordKind? type) => browser.filter(
+          HistoryFilters(
+            from: f.from,
+            to: f.to,
+            account: f.account,
+            secret: f.secret,
+            person: f.person,
+            // An edit has no result, so that filter would leave all out.
+            result: type == RecordKind.renewal ? null : f.result,
+            type: type,
           ),
         ),
       ),
@@ -81,8 +103,10 @@ class HistoryFilterFields extends StatelessWidget {
             secret: f.secret,
             person: f.person,
             result: result,
+            type: f.type,
           ),
         ),
+        enabled: f.type != RecordKind.renewal,
       ),
       _text(
         'secret filter',
@@ -137,8 +161,9 @@ class HistoryFilterFields extends StatelessWidget {
     T? value,
     List<(String, T)> options,
     AppLocalizations l10n,
-    ValueChanged<T?> onChanged,
-  ) {
+    ValueChanged<T?> onChanged, {
+    bool enabled = true,
+  }) {
     return DropdownButtonFormField<T?>(
       key: ValueKey<String>(label),
       initialValue: value,
@@ -158,7 +183,7 @@ class HistoryFilterFields extends StatelessWidget {
         for (final (String name, T option) in options)
           DropdownMenuItem<T?>(value: option, child: Text(name)),
       ],
-      onChanged: onChanged,
+      onChanged: enabled ? onChanged : null,
     );
   }
 
@@ -205,6 +230,7 @@ class HistoryFilterFields extends StatelessWidget {
         secret: now.secret,
         person: now.person,
         result: now.result,
+        type: now.type,
       ),
     );
   }

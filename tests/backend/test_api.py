@@ -198,6 +198,7 @@ def test_an_sdk_error_is_logged_without_its_text(capsys: pytest.CaptureFixture[s
         {"PRODUCTION_ACCOUNT_ID": ""},
         {"PRODUCTION_ACCOUNT_ID": "111111111111"},
         {"RECORDS_TABLE": ""},
+        {"RENEWALS_TABLE": ""},
         {"KEY_ID": ""},
         {"ATTEMPTS_TOPIC_ARN": "not-an-arn"},
     ],

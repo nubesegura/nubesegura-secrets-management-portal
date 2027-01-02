@@ -3,15 +3,15 @@
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from secrets_portal.domain.records import Record
+from secrets_portal.domain.records import Edit, Record
 
 
 @dataclass(frozen=True)
 class Entry:
-    # Time and number of the attempt: the order of the history.
+    # Time and number of the attempt or edit: the order of the history.
     time_id: str
     expires_at: int
-    record: Record
+    record: Record | Edit
 
 
 class HistoryStore(Protocol):

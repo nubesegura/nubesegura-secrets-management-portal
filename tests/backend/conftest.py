@@ -50,6 +50,7 @@ def environment(**changes: str) -> dict[str, str]:
         "DEVELOP_ACCOUNT_ID": "111111111111",
         "PRODUCTION_ACCOUNT_ID": "222222222222",
         "RECORDS_TABLE": "table",
+        "RENEWALS_TABLE": "register",
         "KEY_ID": "alias/fake",
         "ATTEMPTS_TOPIC_ARN": "arn:aws:sns:us-east-2:333333333333:topic",
     }

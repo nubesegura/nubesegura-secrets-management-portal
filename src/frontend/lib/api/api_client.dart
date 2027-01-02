@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../crypto/envelope.dart';
 import '../session/session.dart';
 import 'models.dart';
+import 'renewal_models.dart';
 
 enum ApiFailureKind {
   forbidden,
@@ -13,6 +14,7 @@ enum ApiFailureKind {
   accountNotAvailable,
   secretNotAvailable,
   historyNotAvailable,
+  renewalsNotAvailable,
   unexpected,
 }
 
@@ -32,6 +34,10 @@ enum PendingChange {
 
   /// Refused before it was looked at.
   refused,
+
+  /// The same two, for an edit of the register.
+  editInFlight,
+  editRefused,
 }
 
 /// Calls to the API of the same origin, with the ID token as bearer.
@@ -56,11 +62,16 @@ class ApiClient {
 
   Future<SessionInfo> info() => _get('/api/session', SessionInfo.fromJson);
 
-  Future<SecretList> secrets(String account) => _get(
+  /// With [check], the list is only read to mark the register: a refusal or an
+  /// access that could not be verified stays a mark, and reads nothing again.
+  Future<SecretList> secrets(String account, {bool check = false}) => _get(
     '/api/secrets',
     SecretList.fromJson,
     query: <String, String>{'account': account},
+    quiet: check,
   );
+
+  Future<RenewalList> renewals() => _get('/api/renewals', RenewalList.fromJson);
 
   Future<SecretForm> secretForm(String account, String secret) => _get(
     '/api/secret',
@@ -73,6 +84,110 @@ class ApiClient {
     HistoryPage.fromJson,
     query: query.isEmpty ? null : query,
   );
+
+  /// Saves one edit of the register, repeated as a change is.
+  Future<EditOutcome> editRenewal(RenewalEdit edit) async {
+    try {
+      return await _edit(edit);
+    } finally {
+      _pending = PendingChange.none;
+    }
+  }
+
+  Future<EditOutcome> _edit(RenewalEdit edit) async {
+    final Uri url = _url('/api/renewals');
+    final String body = jsonEncode(edit.toJson());
+    for (final bool first in <bool>[true, false]) {
+      if (!first) await Future<void>.delayed(retryWait);
+      final String token;
+      try {
+        token = await session.idToken(unattended: !first);
+      } on SessionUnavailable {
+        return first ? const EditNotSaved(null) : const EditNotConfirmed();
+      }
+      final http.Response? response = await _post(
+        url,
+        token,
+        body,
+        PendingChange.editInFlight,
+      );
+      if (first && response?.statusCode == 401) {
+        _pending = PendingChange.editRefused;
+        session.expire();
+        throw const SessionEnded();
+      }
+      final int? status = response?.statusCode;
+      if (response == null || status == 502 || status == 504) continue;
+      if (status == 200) {
+        return _saved(response, edit);
+      }
+      // Only the first answer proves that nothing was saved.
+      return first ? _refusal(response) : const EditNotConfirmed();
+    }
+    return const EditNotConfirmed();
+  }
+
+  /// Saved only with the entry, which a removal does not have. Without it the
+  /// identifier was already used and the entry is not there any more.
+  EditOutcome _saved(http.Response response, RenewalEdit edit) {
+    try {
+      if (jsonDecode(utf8.decode(response.bodyBytes))
+          case {'edit_id': final String id, 'entry': final Object? entry}
+          when id == edit.editId) {
+        return entry != null || edit.action == EditAction.remove
+            ? const EditSaved()
+            : const EditNotConfirmed(spent: true);
+      }
+    } on FormatException {
+      // Not an answer of the function.
+    }
+    return const EditNotConfirmed();
+  }
+
+  EditOutcome _refusal(http.Response response) {
+    final String? code = _errorCode(response);
+    return switch (response.statusCode) {
+      400 => EditNotSaved(code ?? 'bad_request'),
+      403 => const EditNotSaved('no_access', checkAccess: true),
+      404 || 409 => EditNotSaved(code),
+      413 => const EditNotSaved('bad_request'),
+      429 => const EditNotSaved('too_many_requests'),
+      503
+          when code == 'access_not_verified' ||
+              code == 'account_not_available' ||
+              code == 'not_recorded' =>
+        EditNotSaved(code),
+      _ => const EditNotConfirmed(),
+    };
+  }
+
+  /// One try of a request that writes; null without an answer. Throws when the
+  /// session ended meanwhile.
+  Future<http.Response?> _post(
+    Uri url,
+    String token,
+    String body,
+    PendingChange sent,
+  ) async {
+    http.Response? response;
+    _pending = sent;
+    try {
+      response = await client
+          .post(
+            url,
+            headers: <String, String>{
+              'Authorization': 'Bearer $token',
+              'Content-Type': 'application/json',
+            },
+            body: body,
+          )
+          .timeout(changeTimeout);
+    } on Exception {
+      response = null;
+    }
+    if (session.phase != SessionPhase.signedIn) throw const SessionEnded();
+    return response;
+  }
 
   /// Sends one change. Without an answer the same body goes once more; after
   /// that, what happened is unknown.
@@ -99,23 +214,12 @@ class ApiClient {
             ? const ChangeOutcome.notChanged(null)
             : const ChangeOutcome.unknown();
       }
-      http.Response? response;
-      _pending = PendingChange.inFlight;
-      try {
-        response = await client
-            .post(
-              url,
-              headers: <String, String>{
-                'Authorization': 'Bearer $token',
-                'Content-Type': 'application/json',
-              },
-              body: body,
-            )
-            .timeout(changeTimeout);
-      } on Exception {
-        response = null;
-      }
-      if (session.phase != SessionPhase.signedIn) throw const SessionEnded();
+      final http.Response? response = await _post(
+        url,
+        token,
+        body,
+        PendingChange.inFlight,
+      );
       if (first && response?.statusCode == 401) {
         _pending = PendingChange.refused;
         session.expire();
@@ -207,6 +311,7 @@ class ApiClient {
     String path,
     T Function(Object?) parse, {
     Map<String, String>? query,
+    bool quiet = false,
   }) async {
     final Uri url = _url(path).replace(queryParameters: query);
     try {
@@ -225,6 +330,7 @@ class ApiClient {
       };
     } on ApiFailure catch (failure) {
       if (path != '/api/session' &&
+          !quiet &&
           (failure.kind == ApiFailureKind.forbidden ||
               failure.kind == ApiFailureKind.accessNotVerified)) {
         onAccessRefused?.call();
@@ -265,6 +371,9 @@ class ApiClient {
           ),
           'history_not_available' => const ApiFailure(
             ApiFailureKind.historyNotAvailable,
+          ),
+          'renewals_not_available' => const ApiFailure(
+            ApiFailureKind.renewalsNotAvailable,
           ),
           _ => ApiFailure(ApiFailureKind.unexpected, reference: ref),
         };

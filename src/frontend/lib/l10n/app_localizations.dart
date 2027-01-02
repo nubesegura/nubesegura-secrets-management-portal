@@ -921,6 +921,408 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The last change may or may not have been applied. Check the history before you try again.'**
   String get changeMayBeApplied;
+
+  /// No description provided for @navRenewals.
+  ///
+  /// In en, this message translates to:
+  /// **'Renewals'**
+  String get navRenewals;
+
+  /// No description provided for @registerSecret.
+  ///
+  /// In en, this message translates to:
+  /// **'Register secret'**
+  String get registerSecret;
+
+  /// No description provided for @registerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Register a secret'**
+  String get registerTitle;
+
+  /// No description provided for @entryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Entry'**
+  String get entryTitle;
+
+  /// No description provided for @editTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit entry'**
+  String get editTitle;
+
+  /// No description provided for @filterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All ({count})'**
+  String filterAll(int count);
+
+  /// No description provided for @filterMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'1 month or less ({count})'**
+  String filterMonth(int count);
+
+  /// No description provided for @filterFortnight.
+  ///
+  /// In en, this message translates to:
+  /// **'15 days or less ({count})'**
+  String filterFortnight(int count);
+
+  /// No description provided for @entriesShown.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 entry shown} other{{count} entries shown}}'**
+  String entriesShown(int count);
+
+  /// No description provided for @renewalsHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Overdue secrets always appear. 1 month is 30 days. Days are in UTC.'**
+  String get renewalsHelp;
+
+  /// No description provided for @overdueBy.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Overdue by 1 day} other{Overdue by {count} days}}'**
+  String overdueBy(int count);
+
+  /// No description provided for @dueToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Due today'**
+  String get dueToday;
+
+  /// No description provided for @daysLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 day left} other{{count} days left}}'**
+  String daysLeft(int count);
+
+  /// No description provided for @noRegistered.
+  ///
+  /// In en, this message translates to:
+  /// **'No secret is registered yet.'**
+  String get noRegistered;
+
+  /// No description provided for @nothingDue.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing is due in this time.'**
+  String get nothingDue;
+
+  /// No description provided for @renewalsNotAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The register is not available now.'**
+  String get renewalsNotAvailable;
+
+  /// No description provided for @registerNotComplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Not all the entries are shown.'**
+  String get registerNotComplete;
+
+  /// No description provided for @auditorNoState.
+  ///
+  /// In en, this message translates to:
+  /// **'The state of the secrets in their accounts is not checked in this view.'**
+  String get auditorNoState;
+
+  /// No description provided for @markGone.
+  ///
+  /// In en, this message translates to:
+  /// **'Not in the portal any more'**
+  String get markGone;
+
+  /// No description provided for @markRotates.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotates automatically'**
+  String get markRotates;
+
+  /// No description provided for @markManaged.
+  ///
+  /// In en, this message translates to:
+  /// **'Managed by another AWS service'**
+  String get markManaged;
+
+  /// No description provided for @markReplica.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy of another Region'**
+  String get markReplica;
+
+  /// No description provided for @markNotConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Account not connected'**
+  String get markNotConnected;
+
+  /// No description provided for @markUnchecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not be checked'**
+  String get markUnchecked;
+
+  /// No description provided for @columnEvery.
+  ///
+  /// In en, this message translates to:
+  /// **'Every'**
+  String get columnEvery;
+
+  /// No description provided for @nextDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Next date'**
+  String get nextDate;
+
+  /// No description provided for @everyDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Every {count} days'**
+  String everyDays(int count);
+
+  /// No description provided for @periodDays.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} days'**
+  String periodDays(int count);
+
+  /// No description provided for @renewEvery.
+  ///
+  /// In en, this message translates to:
+  /// **'Renew every (days)'**
+  String get renewEvery;
+
+  /// No description provided for @startDay.
+  ///
+  /// In en, this message translates to:
+  /// **'Counted from'**
+  String get startDay;
+
+  /// No description provided for @editedBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Edited by {name}'**
+  String editedBy(String name);
+
+  /// No description provided for @edit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get edit;
+
+  /// No description provided for @remove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get remove;
+
+  /// No description provided for @save.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get save;
+
+  /// No description provided for @saving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving'**
+  String get saving;
+
+  /// No description provided for @renewalSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Renewal saved'**
+  String get renewalSaved;
+
+  /// No description provided for @entryRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Entry removed'**
+  String get entryRemoved;
+
+  /// No description provided for @removeQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this entry? The reminders stop. The secret is not changed.'**
+  String get removeQuestion;
+
+  /// No description provided for @editReasonHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Visible in the history. Do not write a value here.'**
+  String get editReasonHelp;
+
+  /// No description provided for @secretLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Secret'**
+  String get secretLabel;
+
+  /// No description provided for @chooseSecret.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a secret.'**
+  String get chooseSecret;
+
+  /// No description provided for @alreadyRegisteredOption.
+  ///
+  /// In en, this message translates to:
+  /// **'Already registered'**
+  String get alreadyRegisteredOption;
+
+  /// No description provided for @secretOption.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} - {why}'**
+  String secretOption(String name, String why);
+
+  /// No description provided for @noSecretLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'No secret is left to register in this account.'**
+  String get noSecretLeft;
+
+  /// No description provided for @dateHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Calculated from today. You can change it.'**
+  String get dateHelp;
+
+  /// No description provided for @editDateHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'As 2 Apr 2027 or 2027-04-02.'**
+  String get editDateHelp;
+
+  /// No description provided for @pickDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a date'**
+  String get pickDate;
+
+  /// No description provided for @dateOutOfRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a day from today to 730 days ahead.'**
+  String get dateOutOfRange;
+
+  /// No description provided for @dateNotRead.
+  ///
+  /// In en, this message translates to:
+  /// **'Write the date as 2 Apr 2027 or 2027-04-02.'**
+  String get dateNotRead;
+
+  /// No description provided for @nothingSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was saved.'**
+  String get nothingSaved;
+
+  /// No description provided for @nothingSavedBecause.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was saved. {cause}'**
+  String nothingSavedBecause(String cause);
+
+  /// No description provided for @alreadyRegistered.
+  ///
+  /// In en, this message translates to:
+  /// **'This secret is already registered.'**
+  String get alreadyRegistered;
+
+  /// No description provided for @changedMeanwhile.
+  ///
+  /// In en, this message translates to:
+  /// **'This entry changed after you opened it. Nothing was saved. Check it and try again.'**
+  String get changedMeanwhile;
+
+  /// No description provided for @editNotConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'It could not be confirmed. Check the entry before you try again.'**
+  String get editNotConfirmed;
+
+  /// No description provided for @causeEditNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your user cannot edit the register.'**
+  String get causeEditNotAllowed;
+
+  /// No description provided for @causeEditNotRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'The edit could not be recorded.'**
+  String get causeEditNotRecorded;
+
+  /// No description provided for @leaveFormTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave without saving?'**
+  String get leaveFormTitle;
+
+  /// No description provided for @editMayBeSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'The last edit may or may not have been saved. Check Renewals before you try again.'**
+  String get editMayBeSaved;
+
+  /// No description provided for @typeFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Type'**
+  String get typeFilter;
+
+  /// No description provided for @typeChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Secret changes'**
+  String get typeChanges;
+
+  /// No description provided for @typeRenewals.
+  ///
+  /// In en, this message translates to:
+  /// **'Renewals'**
+  String get typeRenewals;
+
+  /// No description provided for @renewalRegistered.
+  ///
+  /// In en, this message translates to:
+  /// **'Renewal registered'**
+  String get renewalRegistered;
+
+  /// No description provided for @renewalEdited.
+  ///
+  /// In en, this message translates to:
+  /// **'Renewal edited'**
+  String get renewalEdited;
+
+  /// No description provided for @renewalRenewed.
+  ///
+  /// In en, this message translates to:
+  /// **'Marked as renewed'**
+  String get renewalRenewed;
+
+  /// No description provided for @renewalRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Renewal removed'**
+  String get renewalRemoved;
+
+  /// No description provided for @renewalOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Renewal'**
+  String get renewalOther;
+
+  /// No description provided for @recordPeriod.
+  ///
+  /// In en, this message translates to:
+  /// **'Period'**
+  String get recordPeriod;
 }
 
 class _AppLocalizationsDelegate

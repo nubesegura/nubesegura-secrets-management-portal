@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/age.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../api/renewal_models.dart';
+import '../api/renewals_browser.dart';
 import '../app/app_theme.dart';
 import '../l10n/app_localizations.dart';
 import 'message_view.dart';
@@ -107,6 +109,7 @@ class FailureView extends StatelessWidget {
       ApiFailureKind.accountNotAvailable => l10n.accountNotAvailable,
       ApiFailureKind.secretNotAvailable => l10n.secretNotAvailable,
       ApiFailureKind.historyNotAvailable => l10n.historyNotAvailable,
+      ApiFailureKind.renewalsNotAvailable => l10n.renewalsNotAvailable,
       ApiFailureKind.unexpected when reference != null =>
         l10n.unexpectedErrorReference(reference),
       ApiFailureKind.unexpected => l10n.unexpectedError,
@@ -167,4 +170,78 @@ Widget environmentMark(
   return environment == Environment.development
       ? MarkLine(text, icon: Icons.code)
       : MarkLine.warning(context, text);
+}
+
+/// Names an entry. The ID of an account that is not connected is not known.
+String entryAccountText(List<Account> accounts, RenewalEntry entry) =>
+    accounts
+        .where((Account a) => a.slug == entry.account)
+        .map(accountText)
+        .firstOrNull ??
+    entry.accountName;
+
+String markText(AppLocalizations l10n, SecretMark mark) => switch (mark) {
+  SecretMark.gone => l10n.markGone,
+  SecretMark.rotates => l10n.markRotates,
+  SecretMark.managed => l10n.markManaged,
+  SecretMark.replica => l10n.markReplica,
+  SecretMark.notConnected => l10n.markNotConnected,
+  SecretMark.unchecked => l10n.markUnchecked,
+};
+
+/// How near the next date is, with words and an icon as well as color.
+class DueLine extends StatelessWidget {
+  const DueLine(this.daysLeft, {super.key});
+
+  final int daysLeft;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final ThemeData theme = Theme.of(context);
+    if (daysLeft < 0) {
+      return MarkLine(
+        l10n.overdueBy(-daysLeft),
+        icon: Icons.error,
+        color: theme.colorScheme.error,
+      );
+    }
+    final String text = daysLeft == 0 ? l10n.dueToday : l10n.daysLeft(daysLeft);
+    return daysLeft > DueFilter.fortnight.days!
+        ? Text(text)
+        : MarkLine(
+            text,
+            icon: Icons.schedule,
+            color: theme.extension<StatusColors>()!.warning,
+          );
+  }
+}
+
+/// Why an edit was not saved.
+String editRefusalText(AppLocalizations l10n, String? code) {
+  if (code == 'already_registered') return l10n.alreadyRegistered;
+  final String? cause = switch (code) {
+    'no_access' => l10n.causeEditNotAllowed,
+    'not_recorded' => l10n.causeEditNotRecorded,
+    'date_invalid' => l10n.dateOutOfRange,
+    _ => causeText(l10n, code),
+  };
+  return cause == null ? l10n.nothingSaved : l10n.nothingSavedBecause(cause);
+}
+
+/// An error, announced when it appears.
+class ErrorLine extends StatelessWidget {
+  const ErrorLine(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: MarkLine(
+      text,
+      icon: Icons.error_outline,
+      color: Theme.of(context).colorScheme.error,
+    ),
+  );
 }

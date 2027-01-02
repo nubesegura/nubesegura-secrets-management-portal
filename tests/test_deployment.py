@@ -276,3 +276,38 @@ def test_the_workflows_keep_the_split() -> None:
     package = (ROOT / "scripts/ci_local.sh").read_text(encoding="utf-8")
     assert "pip install --quiet --require-hashes --only-binary :all:" in package
     assert "pip install --require-hashes --only-binary :all: -r .github/deploy/requirements.txt" in scripts
+
+
+def test_the_smoke_test_asks_every_route_without_a_session(tmp_path: Path) -> None:
+    script = next(s["run"] for s in workflow("apply")["jobs"]["apply"]["steps"] if s.get("name") == "Smoke test")
+    outputs = [{"OutputKey": "SiteAddress", "OutputValue": "demo.example"}]
+    (tmp_path / "outputs.json").write_text(json.dumps(outputs))
+    # A `curl` that notes each request: the files of the site answer 200 and the API refuses.
+    headers = "strict-transport-security content-security-policy x-content-type-options x-frame-options referrer-policy"
+    (tmp_path / "curl").write_text(f"""#!/usr/bin/env bash
+method=GET
+while (($#)); do
+  case $1 in
+    --data) method=POST ;;
+    --dump-header) printf '%s: x\\n' {headers} >"$2" ;;
+    https://*) path="/${{1#https://*/}}" ;;
+  esac
+  shift
+done
+echo "$method $path" >>"$RUNNER_TEMP/requests"
+if [[ $path == /api/* ]]; then printf 401; else printf 200; fi
+""")
+    (tmp_path / "curl").chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path)}
+
+    command = ["bash", "-c", script]
+
+    result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)  # noqa: S603
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    template, errors = decode(str(ROOT / "templates/app.yaml"))
+    assert not errors and template is not None
+    routes = {
+        r["Properties"]["RouteKey"] for r in template["Resources"].values() if r["Type"] == "AWS::ApiGatewayV2::Route"
+    }
+    assert routes <= set((tmp_path / "requests").read_text().splitlines())

@@ -12,8 +12,15 @@ import '../ui/message_view.dart';
 import 'app_theme.dart';
 import 'paths.dart';
 
-/// Frame of every screen with a session: title, account menu and, for
-/// `SecOps`, the menu. It draws what stands in the way of a screen.
+typedef _Destination = ({
+  String path,
+  String label,
+  IconData icon,
+  IconData selected,
+});
+
+/// Frame of every screen with a session: title, account menu and the menu. It
+/// draws what stands in the way of a screen.
 class PortalShell extends StatelessWidget {
   const PortalShell({
     super.key,
@@ -38,16 +45,6 @@ class PortalShell extends StatelessWidget {
   static const double _railWidth = 600;
   static const double _extendedWidth = 840;
 
-  static const List<String> _paths = <String>[secretsPath, historyPath];
-  static const List<IconData> _icons = <IconData>[
-    Icons.key_outlined,
-    Icons.history,
-  ];
-  static const List<IconData> _selectedIcons = <IconData>[
-    Icons.key,
-    Icons.history,
-  ];
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -59,18 +56,51 @@ class PortalShell extends StatelessWidget {
   Widget _build(BuildContext context, LoadState<SessionInfo> state) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final double width = MediaQuery.sizeOf(context).width;
-    final List<String> labels = <String>[l10n.navSecrets, l10n.navHistory];
     final SessionInfo? data = state is Loaded<SessionInfo> ? state.data : null;
     final bool allowed = data != null && data.access.entersPortal;
-    // The screens of a change cover the menu.
-    final bool changing = allowed && path == changePath;
-    // Only with two destinations: an Auditor has one and sees no menu.
-    // On a narrow window the record is a page of its own.
-    final bool reading =
-        allowed && path == recordPath && !HistoryScreen.hasPanel(context);
-    final bool menu =
-        (data?.access.changesSecrets ?? false) && !changing && !reading;
-    final int selected = path.startsWith(historyPath) ? 1 : 0;
+    // An Auditor has no secrets to change.
+    final List<_Destination> destinations = <_Destination>[
+      if (data?.access.changesSecrets ?? false)
+        (
+          path: secretsPath,
+          label: l10n.navSecrets,
+          icon: Icons.key_outlined,
+          selected: Icons.key,
+        ),
+      (
+        path: renewalsPath,
+        label: l10n.navRenewals,
+        icon: Icons.event_outlined,
+        selected: Icons.event,
+      ),
+      (
+        path: historyPath,
+        label: l10n.navHistory,
+        icon: Icons.history,
+        selected: Icons.history,
+      ),
+    ];
+    final int found = destinations.indexWhere(
+      (_Destination d) => path.startsWith(d.path),
+    );
+    final int selected = found < 0 ? 0 : found;
+    // The forms cover the menu. On a narrow window an open record or entry is
+    // a page of its own.
+    final bool narrow = !HistoryScreen.hasPanel(context);
+    final (String? parent, String? heading) = !allowed
+        ? (null, null)
+        : switch (path) {
+            changePath => (
+              secretsPath,
+              open.done ? l10n.resultTitle : open.item?.name ?? l10n.appTitle,
+            ),
+            renewalRegisterPath => (renewalsPath, l10n.registerTitle),
+            renewalEditPath => (renewalEntryPath, l10n.editTitle),
+            renewalEntryPath when narrow => (renewalsPath, l10n.entryTitle),
+            recordPath when narrow => (historyPath, l10n.recordTitle),
+            _ => (null, null),
+          };
+    final bool menu = allowed && parent == null;
     final bool rail = menu && width >= _railWidth;
 
     Widget body = switch (state) {
@@ -112,13 +142,14 @@ class PortalShell extends StatelessWidget {
                 ? NavigationRailLabelType.none
                 : NavigationRailLabelType.all,
             selectedIndex: selected,
-            onDestinationSelected: (int i) => onDestination(_paths[i]),
+            onDestinationSelected: (int i) =>
+                onDestination(destinations[i].path),
             destinations: <NavigationRailDestination>[
-              for (final (int i, String label) in labels.indexed)
+              for (final _Destination d in destinations)
                 NavigationRailDestination(
-                  icon: Icon(_icons[i]),
-                  selectedIcon: Icon(_selectedIcons[i]),
-                  label: Text(label),
+                  icon: Icon(d.icon),
+                  selectedIcon: Icon(d.selected),
+                  label: Text(d.label),
                 ),
             ],
           ),
@@ -128,27 +159,27 @@ class PortalShell extends StatelessWidget {
       );
     }
 
-    final String title = reading
-        ? l10n.recordTitle
-        : changing
-        ? open.done
-              ? l10n.resultTitle
-              : open.item?.name ?? l10n.appTitle
-        : !allowed || (rail && selected == 0)
-        ? l10n.appTitle
-        : labels[selected];
+    final String section = destinations[selected].label;
+    final String title =
+        heading ??
+        (!allowed || (rail && path == secretsPath) ? l10n.appTitle : section);
     // The title of the browser tab. It never names a secret.
     return Title(
-      title: allowed ? '${labels[selected]} - ${l10n.appTitle}' : l10n.appTitle,
+      title: allowed ? '$section - ${l10n.appTitle}' : l10n.appTitle,
       color: Theme.of(context).colorScheme.primary,
       child: Scaffold(
         appBar: AppBar(
-          leading: changing
-              ? BackButton(onPressed: () => onDestination(secretsPath))
-              : reading
-              ? BackButton(onPressed: () => onDestination(historyPath))
-              : null,
-          title: Semantics(header: true, child: Text(title)),
+          leading: parent == null
+              ? null
+              : BackButton(onPressed: () => onDestination(parent)),
+          title: Semantics(
+            header: true,
+            // A heading of the portal shrinks before it is cut; the name of a
+            // secret can be too long for that.
+            child: path == changePath
+                ? Text(title)
+                : FittedBox(fit: BoxFit.scaleDown, child: Text(title)),
+          ),
           actions: <Widget>[
             _AccountMenu(session: session, onSignOut: onSignOut),
           ],
@@ -157,13 +188,14 @@ class PortalShell extends StatelessWidget {
         bottomNavigationBar: menu && !rail
             ? NavigationBar(
                 selectedIndex: selected,
-                onDestinationSelected: (int i) => onDestination(_paths[i]),
+                onDestinationSelected: (int i) =>
+                    onDestination(destinations[i].path),
                 destinations: <NavigationDestination>[
-                  for (final (int i, String label) in labels.indexed)
+                  for (final _Destination d in destinations)
                     NavigationDestination(
-                      icon: Icon(_icons[i]),
-                      selectedIcon: Icon(_selectedIcons[i]),
-                      label: label,
+                      icon: Icon(d.icon),
+                      selectedIcon: Icon(d.selected),
+                      label: d.label,
                     ),
                 ],
               )

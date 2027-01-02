@@ -1,3 +1,5 @@
+import 'renewal_models.dart';
+
 /// What the server lets the user do.
 enum Access {
   secops,
@@ -209,11 +211,14 @@ class ChangeOutcome {
   final bool checkAccess;
 }
 
+/// A change of a secret, or an edit of the register of renewals.
+enum RecordKind { change, renewal }
+
 enum RecordResult { changed, failed, rejected, unknown }
 
 enum Notice { sent, failed, notConfirmed }
 
-/// One attempt, as the history tells it. What could not be read is null.
+/// One attempt or edit, as the history tells it. What could not be read is null.
 class HistoryRecord {
   const HistoryRecord({
     required this.changeId,
@@ -229,6 +234,12 @@ class HistoryRecord {
     required this.cause,
     required this.notice,
     required this.practice,
+    this.kind = RecordKind.change,
+    this.action,
+    this.periodBefore,
+    this.periodAfter,
+    this.dateBefore,
+    this.dateAfter,
   });
 
   factory HistoryRecord.fromJson(Object? json) {
@@ -271,6 +282,15 @@ class HistoryRecord {
           _ => Notice.notConfirmed,
         },
         practice: practice,
+        // A server of another version sends no kind: all are changes.
+        kind: fields['kind'] == 'renewal'
+            ? RecordKind.renewal
+            : RecordKind.change,
+        action: _optional<String>(fields['action']),
+        periodBefore: _optional<int>(fields['period_before']),
+        periodAfter: _optional<int>(fields['period_after']),
+        dateBefore: _day(fields['date_before']),
+        dateAfter: _day(fields['date_after']),
       );
     }
     _invalid();
@@ -293,6 +313,23 @@ class HistoryRecord {
   final String? cause;
   final Notice notice;
   final bool practice;
+  final RecordKind kind;
+
+  /// What follows is only of an edit, and null where it does not exist.
+
+  /// Also one that this version of the page does not know.
+  final String? action;
+  final int? periodBefore;
+  final int? periodAfter;
+  final DateTime? dateBefore;
+  final DateTime? dateAfter;
+}
+
+T? _optional<T>(Object? value) => value is T? ? value : _invalid();
+
+DateTime? _day(Object? value) {
+  final String? text = _optional<String>(value);
+  return text == null ? null : parseDay(text);
 }
 
 /// A page of `GET /api/history`.

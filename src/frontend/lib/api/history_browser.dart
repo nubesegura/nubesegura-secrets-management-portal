@@ -16,6 +16,7 @@ class HistoryFilters {
     this.secret = '',
     this.person = '',
     this.result,
+    this.type,
   });
 
   final DateTime? from;
@@ -25,6 +26,9 @@ class HistoryFilters {
   final String person;
   final RecordResult? result;
 
+  /// Only one kind of record.
+  final RecordKind? type;
+
   /// How many filters are set.
   int get active => <bool>[
     from != null || to != null,
@@ -32,6 +36,7 @@ class HistoryFilters {
     secret.isNotEmpty,
     person.isNotEmpty,
     result != null,
+    type != null,
   ].where((bool set) => set).length;
 
   Map<String, String> toQuery() => <String, String>{
@@ -41,6 +46,11 @@ class HistoryFilters {
     if (secret.isNotEmpty) 'secret': secret,
     if (person.isNotEmpty) 'person': person,
     if (result != null) 'result': result!.name,
+    'type': ?switch (type) {
+      null => null,
+      RecordKind.change => 'changes',
+      RecordKind.renewal => 'renewals',
+    },
   };
 
   static String _day(DateTime day) => day.toIso8601String().substring(0, 10);
@@ -111,6 +121,7 @@ class HistoryBrowser extends ChangeNotifier {
       secret: secret ?? filters.secret,
       person: person ?? filters.person,
       result: filters.result,
+      type: filters.type,
     );
     _typing?.cancel();
     // What is on screen no longer meets the filters.

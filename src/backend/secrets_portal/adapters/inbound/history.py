@@ -1,4 +1,4 @@
-"""Routes of the history function: `GET /api/session` and `GET /api/history`."""
+"""Routes of the history function: `GET /api/session`, `GET /api/history` and `GET /api/renewals`."""
 
 import base64
 import binascii
@@ -9,17 +9,20 @@ from datetime import date, datetime
 from typing import Any
 
 from secrets_portal.adapters.inbound.api import App, Caller, Response, Route, answer, error, serve
+from secrets_portal.adapters.inbound.renewals import shown_entry
 from secrets_portal.application.ports.records import RecordUnavailableError
+from secrets_portal.application.ports.register import RegisterUnavailableError
 from secrets_portal.application.use_cases.authorize import Authorizer, Decision
 from secrets_portal.application.use_cases.read_history import ReadHistory
+from secrets_portal.application.use_cases.read_register import ReadRegister
 from secrets_portal.domain.access import Access
 from secrets_portal.domain.accounts import ACCOUNTS, Account
 from secrets_portal.domain.causes import Result
-from secrets_portal.domain.history import Filters, shown_name, shown_result
-from secrets_portal.domain.records import Record
+from secrets_portal.domain.history import Filters, Kind, shown_name, shown_result
+from secrets_portal.domain.records import Edit, Record
 
 MAX_TEXT = 512
-_NAMES = {"from", "to", "account", "secret", "person", "result", "cursor"}
+_NAMES = {"from", "to", "account", "secret", "person", "result", "type", "cursor"}
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 _POSITION = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z(#[0-9a-f-]{36})?", re.ASCII)
 
@@ -64,6 +67,7 @@ def _filters(query: Mapping[str, str]) -> tuple[Filters, str | None]:
         secret=query.get("secret"),
         person=query.get("person"),
         result=Result(query["result"]) if "result" in query else None,
+        kind=Kind(query["type"]) if "type" in query else None,
     )
     return filters, _position(query["cursor"]) if "cursor" in query else None
 
@@ -71,6 +75,7 @@ def _filters(query: Mapping[str, str]) -> tuple[Filters, str | None]:
 def _shown(record: Record) -> dict[str, Any]:
     attempt = record.attempt
     return {
+        "kind": "change",
         "change_id": attempt.change_id,
         "time": _stamp(attempt.time),
         "user_name": attempt.user_name,
@@ -87,8 +92,38 @@ def _shown(record: Record) -> dict[str, Any]:
     }
 
 
+def _edit_shown(edit: Edit) -> dict[str, Any]:
+    return {
+        "kind": "renewal",
+        "change_id": edit.change_id,
+        "time": _stamp(edit.time),
+        "user_name": edit.user_name,
+        "account": edit.account,
+        "environment": edit.environment,
+        "secret": edit.name,
+        "reason": edit.reason,
+        # A page that only knows changes rejects the whole list if one of their fields is missing.
+        "way": None,
+        "key_name": None,
+        "result": None,
+        "cause": None,
+        "notice": "not_confirmed",
+        "practice": edit.practice,
+        "action": edit.action,
+        "period_before": edit.period_before,
+        "period_after": edit.period_after,
+        "date_before": edit.date_before and edit.date_before.isoformat(),
+        "date_after": edit.date_after and edit.date_after.isoformat(),
+    }
+
+
 def history_app(
-    authorizer: Authorizer, mode: str, accounts: Sequence[Account], account_ids: Mapping[str, str], read: ReadHistory
+    authorizer: Authorizer,
+    mode: str,
+    accounts: Sequence[Account],
+    account_ids: Mapping[str, str],
+    read: ReadHistory,
+    register: ReadRegister,
 ) -> App:
     def session(event: Mapping[str, Any], caller: Caller, decision: Decision) -> Response:
         if event.get("queryStringParameters"):
@@ -116,14 +151,27 @@ def history_app(
         return answer(
             200,
             {
-                "records": [_shown(record) for record in page.records],
+                "records": [
+                    _edit_shown(record) if isinstance(record, Edit) else _shown(record) for record in page.records
+                ],
                 "searched_until": _stamp(page.searched_until),
                 "next": None if page.next is None else _mark(page.next),
             },
         )
 
+    def renewals(event: Mapping[str, Any], _: Caller, __: Decision) -> Response:
+        if event.get("queryStringParameters"):
+            return error(400, "bad_request", event)
+        try:
+            listing = register()
+        except RegisterUnavailableError:
+            return error(503, "renewals_not_available", event)
+        entries = [shown_entry(entry, listing.today) for entry in listing.entries]
+        return answer(200, {"today": listing.today.isoformat(), "complete": listing.complete, "entries": entries})
+
     routes = {
         "GET /api/session": Route(session, Access.NONE),
         "GET /api/history": Route(history, Access.AUDITOR),
+        "GET /api/renewals": Route(renewals, Access.AUDITOR),
     }
     return serve(routes, authorizer)

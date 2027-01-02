@@ -13,7 +13,7 @@ VERSION = 1
 WAYS = ("text", "json", "key")
 REASON_LENGTH = range(10, 501)
 KEY_NAME_LENGTH = 512
-_UUID4 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+UUID4 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,7 @@ class Context:
 _NAMES = {"v", *(field.name for field in fields(Context))}
 
 
-def _is_text(value: Any) -> bool:
+def is_text(value: Any) -> bool:
     """A string that can be stored and sent: a lone surrogate cannot."""
     if not isinstance(value, str):
         return False
@@ -49,12 +49,12 @@ def _shape_is_right(values: dict[str, Any]) -> bool:
     return (
         type(values["v"]) is int
         and values["v"] == VERSION
-        and all(_is_text(values[name]) and values[name] for name in required)
+        and all(is_text(values[name]) and values[name] for name in required)
         and way in WAYS
-        and (_is_text(key_name) and len(key_name) <= KEY_NAME_LENGTH if way == "key" else key_name is None)
+        and (is_text(key_name) and len(key_name) <= KEY_NAME_LENGTH if way == "key" else key_name is None)
         # A secret without value admits only the ways that replace everything.
-        and ((_is_text(version) and version != "") or (version is None and way != "key"))
-        and _UUID4.fullmatch(values["change_id"]) is not None
+        and ((is_text(version) and version != "") or (version is None and way != "key"))
+        and UUID4.fullmatch(values["change_id"]) is not None
     )
 
 
@@ -75,7 +75,7 @@ def parse_context(text: str) -> Context:
     reason = values.get("reason")
     if reason is None or reason == "":
         raise Rejected(Cause.REASON_INVALID)
-    if not _is_text(reason):
+    if not is_text(reason):
         raise Rejected(Cause.BAD_REQUEST)
     if len(reason) not in REASON_LENGTH:
         raise Rejected(Cause.REASON_INVALID)
@@ -91,7 +91,7 @@ def readable_fields(text: str | None) -> dict[str, str]:
     if not isinstance(values, dict):
         return {}
     rules: dict[str, Callable[[str], bool]] = {
-        "change_id": lambda value: _UUID4.fullmatch(value) is not None,
+        "change_id": lambda value: UUID4.fullmatch(value) is not None,
         "account": lambda value: 0 < len(value) <= 64,
         "secret": is_secret_id,
         "way": lambda value: value in WAYS,
@@ -103,7 +103,7 @@ def readable_fields(text: str | None) -> dict[str, str]:
     found = {}
     for name, rule in rules.items():
         value = values.get(name)
-        if isinstance(value, str) and _is_text(value) and rule(value):
+        if isinstance(value, str) and is_text(value) and rule(value):
             found[name] = value
     return found
 

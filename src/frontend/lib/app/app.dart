@@ -9,6 +9,8 @@ import '../api/history_browser.dart';
 import '../api/load_controller.dart';
 import '../api/models.dart';
 import '../api/open_secret.dart';
+import '../api/renewal_models.dart';
+import '../api/renewals_browser.dart';
 import '../api/secrets_browser.dart';
 import '../l10n/app_localizations.dart';
 import '../session/session.dart';
@@ -16,6 +18,9 @@ import '../ui/change_screen.dart';
 import '../ui/dialogs.dart';
 import '../ui/history_screen.dart';
 import '../ui/message_view.dart';
+import '../ui/remove_dialog.dart';
+import '../ui/renewal_form.dart';
+import '../ui/renewals_screen.dart';
 import '../ui/secrets_screen.dart';
 import 'app_theme.dart';
 import 'paths.dart';
@@ -54,10 +59,12 @@ class _PortalAppState extends State<PortalApp> {
   SecretsBrowser? _secrets;
   OpenSecret? _open;
   HistoryBrowser? _history;
+  RenewalsBrowser? _renewals;
 
   /// What the ended session has to say of a change.
   PendingChange _change = PendingChange.none;
   GoRouter? _router;
+  VoidCallback? _readAccessAgain;
   late final Timer _idle;
   late final AppLifecycleListener _lifecycle;
 
@@ -87,6 +94,7 @@ class _PortalAppState extends State<PortalApp> {
     _secrets?.dispose();
     _open?.dispose();
     _history?.dispose();
+    _renewals?.dispose();
     super.dispose();
   }
 
@@ -102,7 +110,9 @@ class _PortalAppState extends State<PortalApp> {
     final SecretsBrowser? secrets = _secrets;
     final OpenSecret? open = _open;
     final HistoryBrowser? history = _history;
+    final RenewalsBrowser? renewals = _renewals;
     _history = null;
+    _renewals = null;
     _router = null;
     _info = null;
     _secrets = null;
@@ -116,6 +126,7 @@ class _PortalAppState extends State<PortalApp> {
       secrets?.dispose();
       open?.dispose();
       history?.dispose();
+      renewals?.dispose();
     });
   }
 
@@ -153,6 +164,8 @@ class _PortalAppState extends State<PortalApp> {
       PendingChange.none => message,
       PendingChange.inFlight => '$message\n\n${l10n.changeMayBeApplied}',
       PendingChange.refused => '$message\n\n${l10n.secretNotChanged}',
+      PendingChange.editInFlight => '$message\n\n${l10n.editMayBeSaved}',
+      PendingChange.editRefused => '$message\n\n${l10n.nothingSaved}',
     };
     return switch (widget.session.phase) {
       SessionPhase.signedOut => MessageView(
@@ -181,9 +194,14 @@ class _PortalAppState extends State<PortalApp> {
   Future<void> _signOut() async {
     final BuildContext? context =
         _router?.routerDelegate.navigatorKey.currentContext;
-    if ((_open?.dirty ?? false) &&
+    final bool change = _open?.dirty ?? false;
+    final bool edit = _renewals?.dirty ?? false;
+    if ((change || edit) &&
         context != null &&
-        !await confirmLeave(context)) {
+        !await confirmLeave(
+          context,
+          title: edit ? AppLocalizations.of(context).leaveFormTitle : null,
+        )) {
       return;
     }
     await widget.session.signOut();
@@ -209,19 +227,139 @@ class _PortalAppState extends State<PortalApp> {
     );
   }
 
+  Widget _renewalsScreen(
+    BuildContext context,
+    LoadController<SessionInfo> info,
+    RenewalsBrowser renewals, {
+    required bool showEntry,
+  }) {
+    return ListenableBuilder(
+      listenable: info,
+      builder: (BuildContext context, _) => switch (info.state) {
+        Loaded<SessionInfo>(:final SessionInfo data) => RenewalsScreen(
+          browser: renewals,
+          accounts: data.accounts,
+          canEdit: data.access.changesSecrets,
+          showEntry: showEntry,
+          onOpen: () => context.go(renewalEntryPath),
+          onClose: () => context.go(renewalsPath),
+          onRegister: () {
+            renewals.quiet();
+            context.go(renewalRegisterPath);
+          },
+          onEdit: () {
+            renewals.quiet();
+            context.go(renewalEditPath);
+          },
+          onRemove: (RenewalEntry entry) => _remove(context, renewals, entry),
+        ),
+        // The shell draws the rest.
+        _ => const SizedBox.shrink(),
+      },
+    );
+  }
+
+  Future<void> _remove(
+    BuildContext context,
+    RenewalsBrowser renewals,
+    RenewalEntry entry,
+  ) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final GoRouter router = GoRouter.of(context);
+    final EditOutcome? outcome = await showDialog<EditOutcome>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => RemoveDialog(
+        browser: renewals,
+        entry: entry,
+        address: router.routeInformationProvider,
+      ),
+    );
+    // Null: cancelled. Without a session there is nothing to show.
+    if (outcome == null || !identical(renewals, _renewals)) return;
+    if (outcome is EditSaved) {
+      messenger.showSnackBar(SnackBar(content: Text(l10n.entryRemoved)));
+      router.go(renewalsPath);
+    } else if (outcome case EditNotSaved(checkAccess: true)) {
+      _readAccessAgain?.call();
+    } else if (renewals.selected == null) {
+      router.go(renewalsPath);
+    }
+  }
+
+  /// Register or edit: leaving with something written asks first.
+  GoRoute _formRoute(
+    String path, {
+    required LoadController<SessionInfo> info,
+    required RenewalsBrowser renewals,
+    required bool edits,
+  }) {
+    final String back = edits ? renewalEntryPath : renewalsPath;
+    // Only reached from the register, which gives the day and the entry.
+    bool ready() =>
+        renewals.data != null && (!edits || renewals.selected != null);
+    String? refused() {
+      if (!ready()) return renewalsPath;
+      if (!edits) return renewals.canRegister ? null : renewalsPath;
+      // Also by a typed address: a certain mark leaves only "Remove".
+      return renewals.onlyRemove(renewals.selected!) ? renewalEntryPath : null;
+    }
+
+    return GoRoute(
+      path: path,
+      redirect: (_, _) => refused(),
+      onExit: (BuildContext context, _) async {
+        if (renewals.locked) return false;
+        return !renewals.dirty ||
+            await confirmLeave(
+              context,
+              title: AppLocalizations.of(context).leaveFormTitle,
+            );
+      },
+      builder: (BuildContext context, _) {
+        // Taken once: reading the register again must not empty the form.
+        final RenewalEntry? entry = edits ? renewals.selected : null;
+        return ListenableBuilder(
+          listenable: info,
+          builder: (BuildContext context, _) => switch (info.state) {
+            Loaded<SessionInfo>(:final SessionInfo data) when ready() =>
+              RenewalForm(
+                browser: renewals,
+                accounts: data.accounts,
+                entry: entry,
+                // The entry may be gone when the register was read again.
+                onDone: () =>
+                    context.go(renewals.selected == null ? renewalsPath : back),
+                onCancel: () => context.go(back),
+                onAccessRefused: () => _readAccessAgain?.call(),
+              ),
+            _ => const SizedBox.shrink(),
+          },
+        );
+      },
+    );
+  }
+
   GoRouter _buildRouter() {
     final LoadController<SessionInfo> info = _info =
         LoadController<SessionInfo>(widget.api.info)..load();
     final SecretsBrowser secrets = _secrets = SecretsBrowser(widget.api);
     final OpenSecret open = _open = OpenSecret(widget.guard);
     final HistoryBrowser history = _history = HistoryBrowser(widget.api);
+    final RenewalsBrowser renewals = _renewals = RenewalsBrowser(
+      widget.api,
+      widget.guard,
+    );
     // The screen and the menu go until the access is read again.
     void readAccessAgain() {
       history.forget();
+      renewals.forget();
       secrets.clear();
       info.load();
     }
 
+    _readAccessAgain = readAccessAgain;
     widget.api.onAccessRefused = () {
       open.close();
       readAccessAgain();
@@ -232,15 +370,21 @@ class _PortalAppState extends State<PortalApp> {
       overridePlatformDefaultLocation: true,
       onException: (_, _, GoRouter router) => router.go(secretsPath),
       refreshListenable: info,
-      // No address carries anything, and an Auditor has only the history.
+      // No address carries anything. An Auditor reads the history, which stays
+      // its first screen, and the register.
       redirect: (_, GoRouterState state) {
         final LoadState<SessionInfo> loaded = info.state;
+        final String asked = state.uri.path;
+        final bool reads =
+            asked.startsWith(historyPath) ||
+            asked == renewalsPath ||
+            asked == renewalEntryPath;
         final String path =
             loaded is Loaded<SessionInfo> &&
                 loaded.data.access == Access.auditor &&
-                !state.uri.path.startsWith(historyPath)
+                !reads
             ? historyPath
-            : state.uri.path;
+            : asked;
         return '${state.uri}' == path ? null : path;
       },
       routes: <RouteBase>[
@@ -299,6 +443,40 @@ class _PortalAppState extends State<PortalApp> {
                     clock: widget.clock,
                   ),
                 ),
+              ],
+            ),
+            GoRoute(
+              path: renewalsPath,
+              // Entering it again reads the register of now.
+              onExit: (_, _) {
+                renewals.forget();
+                return true;
+              },
+              builder: (BuildContext context, _) =>
+                  _renewalsScreen(context, info, renewals, showEntry: false),
+              routes: <RouteBase>[
+                GoRoute(
+                  path: 'entry',
+                  redirect: (_, _) =>
+                      renewals.selected == null ? renewalsPath : null,
+                  // A removal on its way keeps its page.
+                  onExit: (_, _) => !renewals.locked,
+                  pageBuilder: (BuildContext context, _) => NoTransitionPage(
+                    child: _renewalsScreen(
+                      context,
+                      info,
+                      renewals,
+                      showEntry: true,
+                    ),
+                  ),
+                ),
+                _formRoute(
+                  'register',
+                  info: info,
+                  renewals: renewals,
+                  edits: false,
+                ),
+                _formRoute('edit', info: info, renewals: renewals, edits: true),
               ],
             ),
             GoRoute(

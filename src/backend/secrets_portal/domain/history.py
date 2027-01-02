@@ -3,9 +3,10 @@
 import re
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
 
 from secrets_portal.domain.causes import Cause, Result
-from secrets_portal.domain.records import Record
+from secrets_portal.domain.records import Attempt, Edit, Record
 
 # AWS adds a hyphen and six characters to the name in the ARN.
 _SUFFIX = re.compile(r"-[A-Za-z0-9]{6}$")
@@ -27,6 +28,11 @@ def shown_result(record: Record) -> Result:
     return record.result or Result.UNKNOWN
 
 
+class Kind(StrEnum):
+    CHANGES = "changes"
+    RENEWALS = "renewals"
+
+
 @dataclass(frozen=True)
 class Filters:
     first: date | None = None
@@ -36,13 +42,22 @@ class Filters:
     secret: str | None = None
     person: str | None = None
     result: Result | None = None
+    # Only changes of secrets, only edits of renewals, or both.
+    kind: Kind | None = None
 
-    def match(self, record: Record) -> bool:
+    def match(self, record: Record | Edit) -> bool:
         """Every filter but the dates, which limit where the records are read."""
-        attempt = record.attempt
+        if isinstance(record, Edit):
+            # An edit has no result.
+            if self.kind is Kind.CHANGES or self.result is not None:
+                return False
+            attempt: Edit | Attempt = record
+        else:
+            if self.kind is Kind.RENEWALS or self.result not in (None, shown_result(record)):
+                return False
+            attempt = record.attempt
         return (
             self.account in (None, attempt.account)
             and (self.secret is None or self.secret.casefold() in (attempt.secret or "").casefold())
             and (self.person is None or self.person.casefold() in attempt.user_name.casefold())
-            and self.result in (None, shown_result(record))
         )

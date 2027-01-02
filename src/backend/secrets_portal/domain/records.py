@@ -1,8 +1,9 @@
-"""The record of an attempt. It never has a value, its length or its hash."""
+"""The records of the history: attempts and edits of the register. None has a value, its length or its hash."""
 
 import math
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
+from enum import StrEnum
 
 from secrets_portal.domain.causes import Cause, Result
 
@@ -36,6 +37,39 @@ class Record:
     result: Result | None = None
     cause: Cause | None = None
     notice: str | None = None
+
+
+class Action(StrEnum):
+    """What an edit does to the register."""
+
+    REGISTER = "register"
+    EDIT = "edit"
+    REMOVE = "remove"
+
+
+@dataclass(frozen=True)
+class Edit:
+    """An edit of the register that was applied. What does not exist is None."""
+
+    # The ID of the edit, which is also the new version of the entry.
+    change_id: str
+    # In UTC.
+    time: datetime
+    user_name: str
+    sub: str
+    user_id: str | None
+    account: str
+    environment: str
+    secret: str
+    name: str
+    practice: bool
+    # Text: a later version may know more actions than this one.
+    action: str
+    reason: str | None = None
+    period_before: int | None = None
+    period_after: int | None = None
+    date_before: date | None = None
+    date_after: date | None = None
 
 
 def expires_at(time: datetime) -> int:
